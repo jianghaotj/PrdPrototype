@@ -16,19 +16,30 @@
     BADGE.forEach(function (b) { s = s.replace(b[0], b[1]); });
     return s;
   }
-  var hooked = false;
+  var hooked = false, svgMode = false;
+  /* 所有经过清洗的内容共用一组钩子（需求文字和 Mermaid 生成的 SVG 都走 DOMPurify） */
+  function hook() {
+    if (hooked || !window.DOMPurify) return;
+    window.DOMPurify.addHook('afterSanitizeAttributes', function (node) {
+      /* 交付文件必须离线可用：图片只接受内嵌的 data URI */
+      if (node.tagName === 'IMG' && !/^data:image\//i.test(node.getAttribute('src') || '')) {
+        node.removeAttribute('src');
+        node.setAttribute('alt', '（图片未内嵌，已忽略）');
+      }
+      /* 外链统一在新窗口打开 */
+      if (node.tagName === 'A' && /^https?:/i.test(node.getAttribute('href') || '')) {
+        node.setAttribute('target', '_blank');
+        node.setAttribute('rel', 'noopener noreferrer');
+      }
+      /* 需求文字里的 id 只放行文档锚点（d- 开头），避免抢占外壳节点（#right、#stage 等）。
+         Mermaid 的 SVG 自带 id（样式选择器、箭头标记要用），不在此限 */
+      if (!svgMode && node.hasAttribute && node.hasAttribute('id') && !/^d-/.test(node.getAttribute('id'))) node.removeAttribute('id');
+    });
+    hooked = true;
+  }
   function clean(html) {
     if (!window.DOMPurify) return String(html).replace(/[<>]/g, '');
-    if (!hooked) {
-      /* 交付文件必须离线可用：图片只接受内嵌的 data URI */
-      window.DOMPurify.addHook('afterSanitizeAttributes', function (node) {
-        if (node.tagName === 'IMG' && !/^data:image\//i.test(node.getAttribute('src') || '')) {
-          node.removeAttribute('src');
-          node.setAttribute('alt', '（图片未内嵌，已忽略）');
-        }
-      });
-      hooked = true;
-    }
+    hook();
     return window.DOMPurify.sanitize(html, OPT);
   }
   function parse(s, inline) {
@@ -36,7 +47,7 @@
     if (!window.marked) return W.h.esc(s);
     return inline ? window.marked.parseInline(s, { gfm: true, breaks: true }) : window.marked.parse(s, { gfm: true, breaks: true });
   }
-  var mid = 0, inited = false, pre = null;
+  var mid = 0, inited = false;
   /* 标签用 SVG 文字（htmlLabels: false）：默认的 HTML 标签放在 foreignObject 里，会被下面的清洗去掉，方框里就没有字了。
      handDrawnSeed 固定随机种子：胶囊等形状的路径点每次一样，同一份源两次构建得到相同的 SVG */
   function init() {
@@ -45,35 +56,21 @@
     inited = true;
   }
   function svgClean(svg) {
-    return window.DOMPurify ? window.DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['script', 'foreignObject'] }) : '';
-  }
-  /* 构建时预先渲染好的图（如总流程图）：{ Mermaid 代码: SVG }。有就直接用，交付文件不必内嵌 Mermaid 库 */
-  function preRendered() {
-    if (pre) return pre;
-    pre = {};
-    var el = document.getElementById('prd-mermaid');
-    try { var t = el && el.textContent.trim(); if (t) pre = JSON.parse(t) || {}; } catch (e) {}
-    return pre;
+    if (!window.DOMPurify) return '';
+    hook();
+    svgMode = true;
+    try { return window.DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['script', 'foreignObject'] }); }
+    finally { svgMode = false; }
   }
   function mermaidIn(root) {
     var blocks = root.querySelectorAll('pre > code.language-mermaid');
     if (!blocks.length) return;
-    var cache = preRendered(), live = [];
-    blocks.forEach(function (c) {
-      var svg = cache[c.textContent.trim()];
-      if (!svg) { live.push(c); return; }
-      var box = document.createElement('div');
-      box.className = 'mermaid';
-      box.innerHTML = svgClean(svg);
-      c.parentNode.replaceWith(box);
-    });
-    if (!live.length) return;
     if (!window.mermaid) {
-      live.forEach(function (c) { c.parentNode.insertAdjacentHTML('beforebegin', '<p class="doc-empty">（流程图需要 Mermaid，构建时未内嵌）</p>'); });
+      blocks.forEach(function (c) { c.parentNode.insertAdjacentHTML('beforebegin', '<p class="doc-empty">（流程图需要 Mermaid，构建时未内嵌）</p>'); });
       return;
     }
     init();
-    live.forEach(function (c) {
+    blocks.forEach(function (c) {
       var host = c.parentNode, code = c.textContent, id = 'mmd-' + (++mid);
       var box = document.createElement('div');
       box.className = 'mermaid';
@@ -90,18 +87,9 @@
     block: function (s) { return clean(parse(s, false)); },
     into: function (el, s) {
       el.innerHTML = clean(parse(s, false));
-      el.querySelectorAll('a[href]').forEach(function (a) {
-        if (/^https?:/i.test(a.getAttribute('href'))) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
-      });
       mermaidIn(el);
     },
     clean: clean,
-    /* 构建脚本用：把 Mermaid 代码渲染成 SVG 文本（语法错误时 reject），结果内嵌进交付文件 */
-    svg: function (code, id) {
-      if (!window.mermaid) return Promise.reject(new Error('没有内嵌 Mermaid'));
-      init();
-      return window.mermaid.render(id || 'prd-mmd', code).then(function (r) { return r.svg; });
-    },
     /* 纯文本（用于 Markdown 导出时去掉徽标 HTML） */
     plainBadges: function (s) {
       return String(s == null ? '' : s).replace(/\[待确认\]/g, '【待确认】').replace(/\[(?:AI\s*假设|AI)\]/g, '【AI 假设】');

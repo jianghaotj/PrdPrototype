@@ -66,6 +66,8 @@
   function protoHome() { return ui.last[W.P.ends[0].id]; }
 
   /* ---------- 路由 ---------- */
+  /* 地址里有不合法的 % 编码时（手输、被截断）保持原文，不让路由解析抛错 */
+  function dec(x) { try { return decodeURIComponent(x); } catch (e) { return x; } }
   function parse() {
     var raw = location.hash.replace(/^#\/?/, '');
     var q = {}, qi = raw.indexOf('?');
@@ -73,11 +75,11 @@
       raw.slice(qi + 1).split('&').forEach(function (x) {
         if (!x) return;
         var kv = x.split('=');
-        q[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || '');
+        q[dec(kv[0])] = dec(kv[1] || '');
       });
       raw = raw.slice(0, qi);
     }
-    var parts = raw.split('/').filter(Boolean).map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } });
+    var parts = raw.split('/').filter(Boolean).map(dec);
     if (parts[0] === 'p' && parts[1] && W.pages[parts[1]]) return { view: 'page', id: parts[1], st: parts[2] || '', q: q };
     if (parts[0] === 'flow') return { view: 'flow', q: q };
     if (parts[0] === 'end' && W.end(parts[1])) return { view: 'page', id: ui.last[parts[1]], st: '', q: q };
@@ -93,12 +95,7 @@
     return s + (qs ? '?' + qs : '');
   }
   W.hashFor = hashFor;
-  function stOf(id, st) {
-    var p = W.pages[id];
-    if (!p) return st || '';
-    if (st && p.states.some(function (s) { return s.id === st; })) return st;
-    return p.states[0] ? p.states[0].id : '';
-  }
+  function stOf(id, st) { return W.stOf(id, st); }
   function stateObj(p, st) { return p.states.find(function (s) { return s.id === st; }) || null; }
   function flowById(id) { return (W.P.flows || []).find(function (f) { return f.id === id; }); }
   function sameStep(s, id, st) { return s.p === id && stOf(s.p, s.st) === stOf(id, st); }
@@ -323,7 +320,45 @@
     var so = stateObj(p, st);
     return '<b>' + h.esc(p.id + ' ' + p.title) + '</b>' + (so ? ' · 状态：' + h.esc(so.label) : '') +
       (ui.unknown ? ' · <span class="unk">当前画面未在需求中登记</span>' : '') +
-      '<span class="demo">' + h.esc(W.P.demoNote || '画面中的数据均为演示数据') + '</span>';
+      '<span class="demo">' + h.esc(W.P.demoNote || '画面中的数据均为演示数据') + '</span>' +
+      '<button class="shot-btn" type="button" data-shot title="把当前画面（当前页面状态、数据场景和角色）保存为 PNG 图片">下载图片</button>';
+  }
+  /* 下载图片的文件名要用的信息：页面、状态、数据场景、角色 */
+  W.shotInfo = function () {
+    var c = ui.cur, out = {};
+    if (!c) return out;
+    var so = stateObj(c.p, c.st), pid = W.presetId && W.presetId(), pr = pid && W.presets().find(function (x) { return x.id === pid; });
+    var role = ui.role !== 'all' && (W.P.roles || []).find(function (r) { return r.id === ui.role; });
+    out.page = { id: c.p.id, title: c.p.title };
+    out.state = c.st;
+    out.stateLabel = so ? so.label : '';
+    out.preset = pr ? (pr.label || pr.id) : '';
+    out.role = role ? role.name : '';
+    return out;
+  };
+  /* 点“下载图片”：进度放在按钮文字上（不用 toast，它会出现在画板里被截进图） */
+  function shotClick(btn) {
+    if (btn.disabled) return;
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '生成中…';
+    var msg = btn.parentNode && btn.parentNode.querySelector('.shot-msg');
+    if (msg) msg.remove();
+    W.shot.download().then(function (r) {
+      btn.textContent = '已保存';
+      if (r.notes && r.notes.length) showShotMsg(btn, r.notes.join('；'));
+      setTimeout(function () { btn.textContent = old; btn.disabled = false; }, 1200);
+    }).catch(function (err) {
+      btn.textContent = old;
+      btn.disabled = false;
+      showShotMsg(btn, '下载图片失败：' + (err && err.message || err));
+    });
+  }
+  function showShotMsg(btn, text) {
+    var s = document.createElement('div');
+    s.className = 'shot-msg';
+    s.textContent = text;
+    if (btn.parentNode) btn.parentNode.appendChild(s);
   }
   function renderNative(p, st, q) {
     var e = W.end(p.end);
@@ -435,13 +470,7 @@
   }
 
   /* ---------- 标注圆点 ---------- */
-  var LAYER_ORDER = ['drawer', 'sheet', 'modal', 'popover', 'alert'];
-  function topLayer(root) {
-    var ls = $$('[data-layer]', root);
-    if (!ls.length) return null;
-    ls.sort(function (a, b) { return LAYER_ORDER.indexOf(a.dataset.layer) - LAYER_ORDER.indexOf(b.dataset.layer); });
-    return ls[ls.length - 1];
-  }
+  function topLayer(root) { return W.topLayer(root); }
   function isVis(el) {
     if (!el || !el.isConnected) return false;
     var r = el.getClientRects();
@@ -934,11 +963,9 @@
     ui.docKey = '';
     renderLeft('flow', r, null);
     if (!ui.proto) $('#right').innerHTML = '<div class="np"><h2>核心流程</h2><p class="goal">从左侧选择一条流程。演示中可以直接点击画板里的按钮前进，也可以使用底部的“上一步／下一步”。</p></div>';
-    var fm = D.flowMap();
-    $('#stage-in').innerHTML = '<div class="doc"><h1>核心流程演示</h1><p>共 ' + (W.P.flows || []).length + ' 条流程。' + (fm ? '下面的总流程图汇总了全部流程，箭头上的编号对应流程编号。' : '') + '</p>' + (fm ? '<div id="flowmap"></div>' : '') + (W.P.flows || []).map(function (f, fi) {
+    $('#stage-in').innerHTML = '<div class="doc"><h1>核心流程演示</h1><p>共 ' + (W.P.flows || []).length + ' 条流程。</p>' + (W.P.flows || []).map(function (f, fi) {
       return '<h3>' + D.num(fi) + ' ' + h.esc(f.name) + '</h3>' + (f.desc ? '<p>' + W.md.inline(f.desc) + '</p>' : '') + '<p><a href="#" data-step="' + h.esc(f.id) + '|0">▶ 开始演示（' + f.steps.length + ' 步）</a></p>';
     }).join('') + '</div>';
-    if (fm) W.md.into($('#flowmap'), '```mermaid\n' + fm.code + '\n```');
     $('#flowbar').innerHTML = '';
   }
 
@@ -1013,23 +1040,6 @@
     s += '</div>';
     $('#right').innerHTML = s;
   }
-  /* 文档里的流程图点击放大：按图的原始尺寸铺满窗口，可滚动；点任意处或按 Esc 关闭 */
-  function mmdOpen(box) {
-    var svg = box.querySelector('svg');
-    if (!svg) return;
-    mmdClose();
-    var c = svg.cloneNode(true), vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/);
-    if (vb.length === 4 && +vb[2] > 0) { c.setAttribute('width', Math.round(+vb[2])); c.removeAttribute('height'); }
-    c.style.maxWidth = 'none';
-    var ov = document.createElement('div');
-    ov.id = 'mmd-full';
-    ov.className = 'mmd-full';
-    ov.innerHTML = '<div class="mmd-full-bar">原始尺寸，可上下左右滚动；点任意处或按 Esc 关闭</div><div class="mmd-full-in"></div>';
-    ov.lastChild.appendChild(c);
-    document.body.appendChild(ov);
-  }
-  function mmdClose() { var o = $('#mmd-full'); if (o) o.remove(); }
-  W.mmdOpen = mmdOpen;
   function exportMd() {
     var md = D.markdown({ html: false, changesOnly: chgOn() && D.multiRelease() });
     var blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
@@ -1126,7 +1136,6 @@
   }
   W.setRole = setRole;
   function onKey(e) {
-    if (e.key === 'Escape' && $('#mmd-full')) { mmdClose(); return; }
     if (e.target.closest && e.target.closest('#vsw') && vswKey(e)) return;
     if (e.key === 'Escape' && document.body.classList.contains('vsw-open')) { vswClose(true); return; }
     if (e.key === 'Escape' && (ui.cmt.pop || document.body.classList.contains('cmt-on'))) {
@@ -1158,9 +1167,8 @@
   }
   document.addEventListener('click', function (e) {
     var t = e.target;
-    if (t.closest('#mmd-full')) { mmdClose(); return; }
-    var mm = t.closest('.doc .mermaid');
-    if (mm && mm.querySelector('svg')) { mmdOpen(mm); return; }
+    var sb = t.closest('[data-shot]');
+    if (sb) { shotClick(sb); return; }
     var cb = t.closest('[data-cmt]');
     if (cb) { cmtCardBtn(cb); return; }
     var ca = t.closest('[data-cmt-act]');

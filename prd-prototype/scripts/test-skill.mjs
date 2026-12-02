@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import vm from 'node:vm';
@@ -2073,84 +2073,56 @@ console.log('\n18. 评审意见按版本分组、结构检查文案');
   } finally { await bq.close(); }
 }
 
-/* ---------- 19. 1.3.0：总流程图（由核心流程自动汇总）、去掉交付 HTML 里的 CSV 按钮 ---------- */
-console.log('\n19. 1.3.0 总流程图');
+/* ---------- 19. 1.5.0 手写 Mermaid 现场渲染 ---------- */
+console.log('\n19. 1.5.0 手写 Mermaid 现场渲染（总流程图已移除）');
 {
   const exMd = fs.readFileSync(ex.mdFile, 'utf8');
-  const fmSec = (exMd.split('### 总流程图')[1] || '').split('### 1. ')[0];
-  ok(/## \d+ 核心流程\n\n### 总流程图\n/.test(exMd) && fmSec.indexOf('```mermaid\n%%{init:') >= 0 && /flowchart TD/.test(fmSec), '19 Markdown：核心流程一章最前面是“总流程图”，附 Mermaid 代码');
-  ok(/subgraph e0\["员工手机端"\]/.test(fmSec) && /subgraph e1\["审批台（PC）"\]/.test(fmSec) && /M01 请假首页<br>▶ ①/.test(fmSec) && /n0 -->\|"①"\| n1/.test(fmSec), '19 自动汇总：每端一个分区、一个页面一个方框，开始页标 ▶ 和流程编号，箭头标流程编号', fmSec.slice(0, 500));
-  ok(/- ① 员工发起请假 · 员工手机端\n- ② 主管审批 · 审批台（PC）/.test(fmSec), '19 图下列出 ①② 对应的流程名', fmSec.slice(-200));
-  ok(/classDef s0 fill:#2f5bea/.test(fmSec) && /classDef s1 fill:#0f7d64/.test(fmSec) && /style e0 fill:#f1f5ff/.test(fmSec) && /n0\(\["/.test(fmSec) && !/linkStyle default/.test(fmSec), '19 配色：每端一种颜色，开始页实心胶囊；不用 linkStyle default（会画出分区间的隐形连线）');
-  const pre = /<script type="application\/json" id="prd-mermaid">([\s\S]*?)<\/script>/.exec(exHtml);
-  const preSvg = pre ? Object.values(JSON.parse(pre[1]))[0] || '' : '';
-  ok(/^<svg/.test(preSvg) && !/\d\.\d{3,}/.test(preSvg) && !/Mermaid \d[\d.]*（MIT）/.test(exHtml), '19 交付文件内嵌预先渲染的 SVG（坐标保留 2 位小数），不内嵌 Mermaid 库', preSvg.slice(0, 120));
+  /* 反向断言：1.3.0 的自动总流程图已移除，Markdown 和交付 HTML 都不再含它 */
+  ok(!/总流程图/.test(exMd) && !/```mermaid/.test(exMd), '19 Markdown 不含“总流程图”和自动生成的 Mermaid 代码');
+  ok(!/总流程图/.test(exHtml) && !/prd-mermaid/.test(exHtml) && !/flowmap/.test(exHtml) && !/mmd-full|mmdOpen/.test(exHtml), '19 交付 HTML 不含“总流程图”、prd-mermaid、flowmap 和放大层代码');
+  ok(/## \d+ 核心流程\n\n- ① 员工发起请假 · 员工手机端\n- ② 主管审批 · 审批台（PC）/.test(exMd) && /### 1\. 员工发起请假/.test(exMd) && /\| 步骤 \| 页面 · 状态 \| 说明 \|/.test(exMd), '19 核心流程仍有 ①② 流程列表和逐条步骤表');
+  ok(!/Mermaid \d[\d.]*（MIT）/.test(exHtml), '19 有流程、没有手写 Mermaid 的交付文件不内嵌 Mermaid 库');
+  const dr = await build(variant(EXAMPLE, []), { draft: true });
+  const drHtml = dr.ok ? fs.readFileSync(dr.file, 'utf8') : '';
+  ok(dr.ok && !/Mermaid \d[\d.]*（MIT）/.test(drHtml) && drHtml.length < 2.5 * 1024 * 1024, '19 有流程、没有手写 Mermaid 的项目草稿也不内嵌 Mermaid（体积 ' + Math.round(drHtml.length / 1024) + ' KB）');
   const b19 = await launch();
   try {
     const pg = await b19.newPage({ width: 1600, height: 1000 });
-    await pg.goto(fileUrl(ex.file) + '#/doc'); await pg.waitFor('window.__PRD_READY === true', 20000); await sleep(400);
-    const d = JSON.parse(await pg.evaluate('JSON.stringify((function(){ var m = document.querySelector("#docbody .mermaid svg"); var tx = m ? Array.from(m.querySelectorAll("text")).map(function (t) { return t.textContent; }).join("|") : ""; return { svg: !!m, fo: m ? m.querySelectorAll("foreignObject").length : -1, hasLabel: /M01 请假首页/.test(tx) && /员工手机端/.test(tx), lib: !!window.mermaid, missing: /流程图需要 Mermaid/.test(document.getElementById("docbody").textContent) }; })())'));
-    ok(d.svg && d.fo === 0 && d.hasLabel && !d.lib && !d.missing, '19 需求文档里流程图显示，方框和分区标题有文字（SVG 文本，不依赖 foreignObject）', JSON.stringify(d));
-    await pg.evaluate('document.querySelector("#docbody .mermaid").click(); 1'); await sleep(200);
-    const z1 = await pg.evaluate('!!document.getElementById("mmd-full") && !!document.querySelector("#mmd-full svg")');
-    await pg.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await sleep(150);
-    const z2 = await pg.evaluate('!document.getElementById("mmd-full")');
-    ok(z1 && z2, '19 点流程图放大到原始尺寸，按 Esc 关闭', JSON.stringify({ z1, z2 }));
-    await pg.evaluate('location.hash = "#/flow"; 1'); await sleep(500);
-    const f = JSON.parse(await pg.evaluate('JSON.stringify({ svg: !!document.querySelector("#flowmap svg"), left: Array.from(document.querySelectorAll("#left .fl-h b")).map(function (b) { return b.textContent; }), h3: Array.from(document.querySelectorAll("#stage-in h3")).map(function (b) { return b.textContent; }) })'));
-    ok(f.svg && f.left[0] === '① 员工发起请假' && f.h3[1] === '② 主管审批', '19 “核心流程”演示页上方也有总流程图，流程按 ①② 编号', JSON.stringify(f));
+    await pg.goto(fileUrl(ex.file) + '#/flow'); await pg.waitFor('window.__PRD_READY === true', 20000); await sleep(500);
+    const f = JSON.parse(await pg.evaluate('JSON.stringify({ svg: !!document.querySelector("#flowmap, #stage-in .mermaid"), lib: !!window.mermaid, left: Array.from(document.querySelectorAll("#left .fl-h b")).map(function (b) { return b.textContent; }), h3: Array.from(document.querySelectorAll("#stage-in h3")).map(function (b) { return b.textContent; }), txt: document.querySelector("#stage-in").innerText })'));
+    ok(!f.svg && !f.lib && f.left[0] === '① 员工发起请假' && f.h3[1] === '② 主管审批' && !/总流程图/.test(f.txt), '19 流程演示页没有总流程图，流程列表和演示页仍按 ①② 编号', JSON.stringify(f).slice(0, 300));
   } finally { await b19.close(); }
 
-  /* branch：分支条件写在箭头上（橙色加粗）；同一页的分支合成一条回到本页的箭头 */
-  const brDir = variant(EXAMPLE, [[PROD, "{ p: 'M03', st: 'withdraw', tip:", "{ p: 'M03', st: 'withdraw', branch: '要撤回', tip:"],
-    [PROD, "{ p: 'P02', st: 'reject', tip:", "{ p: 'P02', st: 'reject', branch: '驳回', tip:"]]);
-  const br = await build(brDir, { md: true });
-  const brMd = br.ok ? fs.readFileSync(br.mdFile, 'utf8') : '';
-  ok(br.ok && /n2 -->\|"① 要撤回"\| n2/.test(brMd) && /n4 -->\|"② 驳回"\| n4/.test(brMd) && /linkStyle [\d,]+ stroke:#e8590c/.test(brMd) && /橙色粗箭头上写的是分支条件/.test(brMd), '19 branch：条件写在箭头上，同页分支画成回到本页的箭头，分支箭头橙色', br.ok ? brMd.split('### 总流程图')[1].slice(0, 900) : JSON.stringify(br.report.errors));
-  const two = variant(EXAMPLE, [[PROD, "{ p: 'M02', st: 'confirm', tip:", "{ p: 'M02', st: 'confirm', branch: '确认', tip:"],
-    [PROD, "{ p: 'M02', st: 'form', tip:", "{ p: 'M02', st: 'form', branch: '填写', tip:"]]);
-  const twoR = await build(two, { md: true });
-  const twoMd = twoR.ok ? fs.readFileSync(twoR.mdFile, 'utf8') : '';
-  ok(twoR.ok && (twoMd.match(/n1 -->\|[^\n]*\| n1/g) || []).length === 1 && /n1 -->\|"① 确认"\| n1/.test(twoMd), '19 同一页的多个分支只画一条回到本页的箭头（不叠在一起）', (twoMd.split('### 总流程图')[1] || '').slice(0, 700));
-
-  /* flowMap：false 不画；写 Mermaid 文本时直接用；类型不对、语法错报 FLOW */
-  const off = await build(variant(EXAMPLE, [[PROD, '  flows: [', '  flowMap: false,\n  flows: [']]), { md: true });
-  const offMd = off.ok ? fs.readFileSync(off.mdFile, 'utf8') : '';
-  const offHtml = off.ok ? fs.readFileSync(off.file, 'utf8') : '';
-  ok(off.ok && !/总流程图/.test(offMd) && !/id="prd-mermaid"/.test(offHtml) && /### 1\. 员工发起请假/.test(offMd), '19 flowMap: false 时不画总流程图，其余流程照常');
-  const own = await build(variant(EXAMPLE, [[PROD, '  flows: [', "  flowMap: 'flowchart LR\\n  a[\"首页\"] --> b[\"审批\"]',\n  flows: ["]]), { md: true });
-  const ownMd = own.ok ? fs.readFileSync(own.mdFile, 'utf8') : '';
-  ok(own.ok && /### 总流程图\n\n```mermaid\nflowchart LR\n  a\["首页"\] --> b\["审批"\]\n```/.test(ownMd), '19 flowMap 写 Mermaid 文本时原样使用', (ownMd.split('### 总流程图')[1] || '').slice(0, 200));
-  const badT = await build(variant(EXAMPLE, [[PROD, '  flows: [', '  flowMap: true,\n  flows: [']]), {});
-  ok(!badT.ok && badT.report.errors.some((e) => e.code === 'FLOW' && /flowMap 只能写/.test(e.msg)), '19 flowMap 不是文本也不是 false：报 FLOW');
-  const badS = await build(variant(EXAMPLE, [[PROD, '  flows: [', "  flowMap: 'flowchart TD\\n  a --> ((( b',\n  flows: ["]]), {});
-  ok(!badS.ok && badS.report.errors.some((e) => e.code === 'FLOW' && /总流程图渲染失败/.test(e.msg)), '19 手写的 flowMap 语法错：报 FLOW，不交付', badS.ok ? '' : JSON.stringify(badS.report.errors.slice(0, 2)));
-  const badB = await build(variant(EXAMPLE, [[PROD, "{ p: 'M03', st: 'withdraw', tip:", "{ p: 'M03', st: 'withdraw', branch: 1, tip:"]]), {});
-  ok(!badB.ok && badB.report.errors.some((e) => e.code === 'FLOW' && /branch 要写成一小段文字/.test(e.msg)), '19 branch 不是文字：报 FLOW');
-  const longB = await build(variant(EXAMPLE, [[PROD, "{ p: 'M03', st: 'withdraw', tip:", "{ p: 'M03', st: 'withdraw', branch: '员工发现时间填错了想撤回重新提交申请', tip:"],
-    [PROD, "{ p: 'P02', st: 'reject', tip:", "{ p: 'P02', st: 'reject', brnach: '驳回', tip:"]]), {});
-  ok(longB.ok && longB.report.warns.some((w) => w.code === 'FLOW' && /箭头上放不下/.test(w.msg)) && longB.report.warns.some((w) => w.code === 'UNKNOWN_KEY' && /brnach/.test(w.msg)), '19 branch 太长只提醒；步骤字段拼错给 UNKNOWN_KEY 提醒');
-  /* 复核 r1：同一份源两次构建，总流程图 SVG 相同（固定 Mermaid 随机种子）；跨端箭头画成虚线；作者手写的 ```mermaid 现场渲染时方框里有字 */
-  const again = await build(variant(EXAMPLE, []), {});
-  const pre2 = again.ok ? /<script type="application\/json" id="prd-mermaid">([\s\S]*?)<\/script>/.exec(fs.readFileSync(again.file, 'utf8')) : null;
-  ok(!!pre && !!pre2 && pre[1] === pre2[1], '19 同一份源两次构建，内嵌的总流程图 SVG 完全相同');
-  const crossR = await build(variant(EXAMPLE, [[PROD, "label: '撤回确认' }", "label: '撤回确认' },\n        { p: 'P01', st: 'list', tip: '主管的待审批列表里这张单据已经消失。' }"]]), { md: true });
-  const crossMd = crossR.ok ? fs.readFileSync(crossR.mdFile, 'utf8') : '';
-  ok(crossR.ok && /n2 -->\|"①"\| n3/.test(crossMd) && /linkStyle \d+ stroke:#4e5969,stroke-width:2px,stroke-dasharray:6 4/.test(crossMd) && /灰色虚线是跨端/.test(crossMd), '19 跨端步骤：箭头画成灰色虚线，说明文字写明', crossR.ok ? (crossMd.split('### 总流程图')[1] || '').slice(0, 900) : JSON.stringify(crossR.report.errors.slice(0, 2)));
-  const own2 = await build(variant(EXAMPLE, [[PROD, '  flows: [', "  sections: [{ title: '示意图', md: '```mermaid\\nflowchart LR\\n  a[\"手写首页\"] --> b[\"手写审批\"]\\n```' }],\n  flows: ["]]), {});
+  /* 手写的 ```mermaid：内嵌 Mermaid 库，现场渲染，方框里有文字（SVG 文本，不依赖 foreignObject）；不带放大层 */
+  const own2 = await build(variant(EXAMPLE, [[PROD, '  flows: [', "  sections: [{ title: '示意图', md: '```mermaid\\nflowchart LR\\n  a[\"手写首页\"] --> b[\"手写审批\"]\\n```' }],\n  flows: ["]]), { md: true });
   if (own2.ok) {
+    const own2Html = fs.readFileSync(own2.file, 'utf8');
+    ok(/Mermaid \d[\d.]*（MIT）/.test(own2Html) && !/prd-mermaid/.test(own2Html), '19 写了手写 Mermaid 的项目内嵌 Mermaid 库，也没有 prd-mermaid');
+    const own2Md = fs.readFileSync(own2.mdFile, 'utf8');
+    ok(/```mermaid\nflowchart LR\n  a\["手写首页"\] --> b\["手写审批"\]\n```/.test(own2Md) && !/总流程图/.test(own2Md), '19 Markdown 保留手写的 Mermaid 代码，没有总流程图');
     const b19b = await launch();
     try {
       const pg = await b19b.newPage({ width: 1600, height: 1000 });
       await pg.goto(fileUrl(own2.file) + '#/doc'); await pg.waitFor('window.__PRD_READY === true', 20000); await sleep(1500);
-      const t = JSON.parse(await pg.evaluate('JSON.stringify((function(){ var all = Array.from(document.querySelectorAll("#docbody .mermaid svg")).map(function (m) { return Array.from(m.querySelectorAll("text")).map(function (x) { return x.textContent; }).join("|"); }); return { lib: !!window.mermaid, own: all.some(function (x) { return /手写首页/.test(x) && /手写审批/.test(x); }) }; })())'));
-      ok(t.lib && t.own, '19 作者手写的 Mermaid 图现场渲染，方框里有文字（内嵌 Mermaid 库）', JSON.stringify(t));
+      const t = JSON.parse(await pg.evaluate('JSON.stringify((function(){ var ms = Array.from(document.querySelectorAll("#docbody .mermaid")); var all = ms.map(function (m) { return Array.from(m.querySelectorAll("svg text")).map(function (x) { return x.textContent; }).join("|"); }); var fo = ms.reduce(function (n, m) { return n + m.querySelectorAll("foreignObject").length; }, 0); return { lib: !!window.mermaid, own: all.some(function (x) { return /手写首页/.test(x) && /手写审批/.test(x); }), fo: fo, full: !!document.getElementById("mmd-full") }; })())'));
+      ok(t.lib && t.own && t.fo === 0, '19 作者手写的 Mermaid 图现场渲染，方框里有文字（SVG 文字，无 foreignObject）', JSON.stringify(t));
+      await pg.evaluate('document.querySelector("#docbody .mermaid").click(); 1'); await sleep(200);
+      ok(await pg.evaluate('!document.getElementById("mmd-full")'), '19 点手写的流程图不再弹出放大层');
+      const h = await pg.evaluate('document.querySelector("meta[name=generator]").content');
+      ok(/^prd-prototype 1\.5\.0$/.test(h), '19 <meta name="generator"> 带技能版本 1.5.0', h);
     } finally { await b19b.close(); }
-  } else ok(false, '19 作者手写的 Mermaid 图现场渲染，方框里有文字（内嵌 Mermaid 库）', JSON.stringify(own2.report.errors.slice(0, 2)));
+  } else ok(false, '19 作者手写的 Mermaid 图现场渲染', JSON.stringify(own2.report.errors.slice(0, 2)));
+
+  /* 旧项目写了 flowMap / branch：仍可构建，只给 UNKNOWN_KEY 提醒，不阻止交付 */
+  const old = await build(variant(EXAMPLE, [[PROD, '  flows: [', "  flowMap: false,\n  flows: ["], [PROD, "{ p: 'M03', st: 'withdraw', tip:", "{ p: 'M03', st: 'withdraw', branch: '要撤回', tip:"]]), { md: true });
+  const oldMd = old.ok ? fs.readFileSync(old.mdFile, 'utf8') : '';
+  ok(old.ok && old.report.warns.some((w) => w.code === 'UNKNOWN_KEY' && /flowMap/.test(w.msg)) && old.report.warns.some((w) => w.code === 'UNKNOWN_KEY' && /branch/.test(w.msg)), '19 旧项目写了 flowMap / branch：给 UNKNOWN_KEY 提醒，不阻止交付', old.ok ? old.report.warns.map((w) => w.code).join() : JSON.stringify(old.report.errors.slice(0, 3)));
+  ok(old.ok && !/总流程图/.test(oldMd), '19 旧项目构建后的 Markdown 也没有总流程图');
+  const oldT = await build(variant(EXAMPLE, [[PROD, '  flows: [', "  flowMap: true,\n  flows: ["], [PROD, "{ p: 'M03', st: 'withdraw', tip:", "{ p: 'M03', st: 'withdraw', branch: 1, tip:"]]), {});
+  ok(oldT.ok, '19 flowMap、branch 写成任何类型都不再校验，也不阻止交付', oldT.ok ? '' : JSON.stringify(oldT.report.errors.slice(0, 2)));
   const noFlow = await build(variant(EXAMPLE, [[PROD, /  flows: \[[\s\S]*?\n  \],\n/, '']]), { md: true });
   const nfMd = noFlow.ok ? fs.readFileSync(noFlow.mdFile, 'utf8') : '';
-  ok(noFlow.ok && !/总流程图|核心流程/.test(nfMd) && !/id="prd-mermaid"/.test(fs.readFileSync(noFlow.file, 'utf8')), '19 没有核心流程时不画总流程图，也不内嵌 Mermaid', noFlow.ok ? '' : JSON.stringify(noFlow.report.errors.slice(0, 2)));
+  ok(noFlow.ok && !/核心流程/.test(nfMd) && !/Mermaid \d[\d.]*（MIT）/.test(fs.readFileSync(noFlow.file, 'utf8')), '19 没有核心流程时不输出核心流程一章，也不内嵌 Mermaid', noFlow.ok ? '' : JSON.stringify(noFlow.report.errors.slice(0, 2)));
 }
 
 /* ---------- 20. 1.4.0 跨页状态检查 / 流程截图 ---------- */
@@ -2199,12 +2171,16 @@ console.log('\n20. 1.4.0 跨页状态检查 / 流程截图');
   ok(s1.code === 0 && pngs.length === 9 && pngs.includes('f1-01-M01_list.png') && pngs.includes('f2-04-P01_list.png') && /点“确认提交”/.test(s1.out) && /截图 9 张/.test(s1.out), '20 snap.mjs --flows：按流程逐步截图（f<流程>-<步>-页面_状态.png），逐步打印点了哪个按钮', s1.out.slice(-600) + pngs.join(','));
   const s2 = runSnap([seeBad.failed, '--flows', '--only', '--out', path.join(TMP, 'flow-shots-bad')]);
   ok(s2.code === 1 && /FLOW_SEE/.test(s2.out) && /没看到 “已通过”/.test(s2.out), '20 snap.mjs --flows：see 没看到时列出错误，退出码 1', s2.out.slice(-600));
-  /* 复核 r5-r1 必须修改 3：先放一张旧的流程截图和一张别的图，重跑后旧流程截图被清掉、别的图留着 */
+  /* 1.5.0：snap.mjs 只清理上次运行登记的截图（.snap-manifest.json），不再按文件名匹配。
+     上次登记过的流程截图重跑后被换新；目录里用户自己放的文件（哪怕名字长得像流程截图）不动 */
   fs.writeFileSync(path.join(shotDir, 'f9-99-old.png'), 'x');
   fs.writeFileSync(path.join(shotDir, 'note.png'), 'x');
+  const man0 = JSON.parse(fs.readFileSync(path.join(shotDir, '.snap-manifest.json'), 'utf8'));
+  fs.writeFileSync(path.join(shotDir, 'f9-98-stale.png'), 'x');
+  fs.writeFileSync(path.join(shotDir, '.snap-manifest.json'), JSON.stringify(man0.concat(['f9-98-stale.png'])));
   const s3 = runSnap([base.file, '--flows', '--only', '--out', shotDir]);
   const left = fs.readdirSync(shotDir);
-  ok(s3.code === 0 && !left.includes('f9-99-old.png') && left.includes('note.png') && left.filter((n) => /^f\d+-\d+-.*\.png$/.test(n)).length === 9, '20 再跑一次会先清掉上次的流程截图（f9-99-old.png 被清，note.png 保留，流程截图仍是 9 张）', left.join(','));
+  ok(s3.code === 0 && !left.includes('f9-98-stale.png') && left.includes('f9-99-old.png') && left.includes('note.png') && left.filter((n) => /^f\d+-\d+-.*\.png$/.test(n) && n !== 'f9-99-old.png').length === 9, '20 再跑一次只清上次登记的截图（f9-98-stale.png 被清），用户自己放的 f9-99-old.png、note.png 保留，流程截图仍是 9 张', left.join(','));
   /* 复核 r5-r1 必须修改 1：写了 see 的这一步没真点到，不能拿流程 set 的演示数据充数 */
   const SEE4 = [PROD, "{ p: 'M03', st: 'pending', tip:", "{ p: 'M03', st: 'pending', see: '待审批', tip:"];
   const stale = await build(variant(EXAMPLE, [SEE4, [PROD, "点“确认提交”。', label: '确认提交' }", "点“确定申请”。', label: '确认提交' }"]]), {});
@@ -2249,6 +2225,294 @@ console.log('\n20. 1.4.0 跨页状态检查 / 流程截图');
   ok(path.dirname(seeBad.failed) === path.join(seeBadDir, '.prd-build') && s6.code === 1 && fromFailed === 9 && s6.out.includes(projSnap) && !fs.existsSync(path.join(seeBadDir, '.prd-build', '.prd-build'))
     && s7.code === 0 && flowPngs(rootSnap).length === 9 && flowPngs(path.join(TMP, 'flow-shots-bad')).length === 9,
     '20 snap.mjs 默认截图目录：failed 文件和项目根目录的交付文件都落在项目的 .prd-build/snap，不出现 .prd-build/.prd-build；写了 --out 的照旧', 'failed→' + fromFailed + ' root→' + flowPngs(rootSnap).length + ' out→' + flowPngs(path.join(TMP, 'flow-shots-bad')).length + ' | ' + s6.out.slice(-300));
+}
+
+/* ---------- 21. 1.5.0 下载图片（W.shot） ---------- */
+console.log('\n21. 1.5.0 下载图片');
+{
+  const PNG_SIG = '89504e470d0a1a0a';
+  const b21 = await launch();
+  const grab = (pg, expr) => pg.evaluate('(' + expr + ').then(function (r) { return new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res({ w: r.w, h: r.h, scale: r.scale, notes: r.notes, type: r.blob.type, b64: fr.result.split(",")[1] }); }; fr.readAsDataURL(r.blob); }); }).catch(function (e) { return { err: String(e && e.message || e) }; })');
+  /* 解析 PNG：返回宽高和不同颜色数的估计（对 IDAT 不解压，用 zlib 解压后统计字节多样性） */
+  const zlib = await import('node:zlib');
+  const pngInfo = (b64) => {
+    const buf = Buffer.from(b64, 'base64');
+    const sig = buf.subarray(0, 8).toString('hex');
+    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+    const idat = []; let o = 8;
+    while (o < buf.length) { const len = buf.readUInt32BE(o), type = buf.subarray(o + 4, o + 8).toString(); if (type === 'IDAT') idat.push(buf.subarray(o + 8, o + 8 + len)); o += 12 + len; }
+    const raw = zlib.inflateSync(Buffer.concat(idat));
+    const seen = new Set(); for (let i = 0; i < raw.length && seen.size < 64; i += 7) seen.add(raw[i]);
+    return { sig, w, h, kinds: seen.size, hash: crypto.createHash('md5').update(buf).digest('hex') };
+  };
+  try {
+    const pg = await b21.newPage({ width: 1600, height: 1000 });
+    await pg.goto(fileUrl(ex.file) + '#/p/P01'); await pg.waitFor('window.__PRD_READY === true', 20000); await sleep(900);
+    /* 画板下方说明行有按钮 */
+    const btn = JSON.parse(await pg.evaluate('JSON.stringify({ n: document.querySelectorAll(".cap .shot-btn").length, txt: (document.querySelector(".cap .shot-btn") || {}).textContent || "" })'));
+    ok(btn.n === 1 && btn.txt === '下载图片', '21 页面画板下方说明行有“下载图片”按钮', JSON.stringify(btn));
+    /* 默认：圆点按产品阶段显示（线框 + 需求阶段圆点显示）；导出 PNG */
+    const a = await grab(pg, 'W.shot.png()');
+    const ia = a.err ? null : pngInfo(a.b64);
+    ok(!a.err && a.type === 'image/png' && ia.sig === PNG_SIG && ia.w === a.w && ia.h === a.h && ia.kinds > 6, '21 W.shot.png() 返回有效的 image/png，不是单色图（颜色种类 ' + (ia && ia.kinds) + '）', a.err || JSON.stringify(ia));
+    const scr = JSON.parse(await pg.evaluate('JSON.stringify({ w: document.querySelector("#scr").offsetWidth, h: document.querySelector("#scr").offsetHeight })'));
+    ok(!a.err && a.w === scr.w * 2 && a.h === scr.h * 2 && a.scale === 2, '21 只导出屏幕内容（不含设备外框），2 倍像素：' + a.w + '×' + a.h + ' = 2 × ' + scr.w + '×' + scr.h, JSON.stringify({ a: [a.w, a.h], scr }));
+    /* 白底：左上角像素不是透明 */
+    const alpha = await pg.evaluate('(function () { return new Promise(function (res) { W.shot.png().then(function (r) { var u = URL.createObjectURL(r.blob), im = new Image(); im.onload = function () { var c = document.createElement("canvas"); c.width = im.width; c.height = im.height; var x = c.getContext("2d"); x.drawImage(im, 0, 0); var d = x.getImageData(0, 0, 1, 1).data; var e = x.getImageData(im.width - 1, im.height - 1, 1, 1).data; res([d[3], e[3]]); }; im.src = u; }); }); })()');
+    ok(alpha[0] === 255 && alpha[1] === 255, '21 导出图不透明（白底）', JSON.stringify(alpha));
+    /* 圆点开关：关闭后导出图和打开时不同；关闭时克隆里没有 #dots */
+    const withDots = await grab(pg, 'W.shot.png()');
+    await pg.evaluate('document.body.classList.add("no-dots"); 1');
+    const noDots = await grab(pg, 'W.shot.png()');
+    await pg.evaluate('document.body.classList.remove("no-dots"); 1');
+    const showDots = await pg.evaluate('document.body.classList.contains("no-dots")');
+    ok(!withDots.err && !noDots.err && pngInfo(withDots.b64).hash !== pngInfo(noDots.b64).hash, '21 切换“标注”圆点开关，导出结果不同（开着带圆点，关着不带）', withDots.err || noDots.err);
+    ok(showDots === false, '21 导出不改变页面当前的圆点开关');
+    /* 画面里的输入值也进图：改一个输入框的值，导出结果变 */
+    await pg.evaluate('location.hash = "#/p/M02"; 1'); await sleep(900);
+    const m0 = await grab(pg, 'W.shot.png()');
+    await pg.evaluate('(function () { var i = document.querySelector("#ab input.inp, #ab input[data-field], #ab textarea"); if (i) { i.value = "测试输入内容ABC"; } return !!i; })()');
+    const m1 = await grab(pg, 'W.shot.png()');
+    ok(!m0.err && !m1.err && pngInfo(m0.b64).hash !== pngInfo(m1.b64).hash, '21 输入框当前的值会画进图里（同步 input / textarea / select 的值）', m0.err || m1.err);
+    /* 画面里没有残留的临时提示：导出期间不弹 toast，克隆里没有 .fbox / .flash */
+    const resid = await pg.evaluate('(function () { var s = document.querySelector("#scr"); return { toast: !!s.querySelector(".toast.tmp"), fbox: !!s.querySelector(".fbox"), flash: !!s.querySelector(".ab.flash") }; })()');
+    ok(!resid.toast && !resid.fbox && !resid.flash, '21 导出前后画面里没有临时 toast，也没有 .fbox / .flash 残留', JSON.stringify(resid));
+    /* 文件名：产品名-页面ID-页面标题-状态名[-数据场景][-角色]-版本.png */
+    await pg.evaluate('location.hash = "#/p/M02"; 1'); await sleep(700);
+    const nm = await pg.evaluate('W.shot.fileName()');
+    ok(/^请假审批-M02-发起请假-填写中-老员工（有余额、有记录）-V1\.0\.png$/.test(nm), '21 文件名：产品名-页面ID-页面标题-状态名-数据场景-版本.png', nm);
+    await pg.evaluate('W.setRole && W.setRole("staff"); 1'); await sleep(500);
+    const nm2 = await pg.evaluate('W.shot.fileName()');
+    ok(/^请假审批-M02-发起请假-填写中-老员工（有余额、有记录）-员工-V1\.0\.png$/.test(nm2), '21 选了角色后文件名多一段角色名', nm2);
+    await pg.evaluate('W.setRole && W.setRole("all"); 1');
+    const bad = await pg.evaluate('(function () { var n = W.P.name; W.P.name = \'a/b\\\\c:d*e?"f<g>h|i\'; var r = W.shot.fileName(); W.P.name = n; return r; })()');
+    ok(!/[\\/:*?"<>|]/.test(bad) && /^a_b_c_d_e__f_g_h_i-/.test(bad), '21 产品名里的 \\ / : * ? " < > | 都换成下划线', bad);
+    /* 点按钮真的触发下载：进度写在按钮文字上，不用 toast */
+    await pg.evaluate('window.__dl = []; var oc = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl.push(this.download); else oc.call(this); }; 1');
+    await pg.evaluate('document.querySelector(".cap .shot-btn").click(); 1');
+    const midTxt = await pg.evaluate('document.querySelector(".cap .shot-btn").textContent');
+    await pg.waitFor('window.__dl.length === 1', 15000);
+    const dl = await pg.evaluate('window.__dl[0]');
+    ok(midTxt === '生成中…' && dl === nm, '21 点“下载图片”：按钮显示“生成中…”，随后触发下载，文件名正确', JSON.stringify({ midTxt, dl, nm }));
+    /* 文档页和流程索引页没有按钮 */
+    await pg.evaluate('location.hash = "#/doc"; 1'); await sleep(500);
+    const docBtn = await pg.evaluate('document.querySelectorAll(".shot-btn").length');
+    await pg.evaluate('location.hash = "#/flow"; 1'); await sleep(500);
+    const flowBtn = await pg.evaluate('document.querySelectorAll(".shot-btn").length');
+    const docErr = await pg.evaluate('W.shot.png().then(function () { return ""; }, function (e) { return e.message; })');
+    ok(docBtn === 0 && flowBtn === 0 && /不是页面画板/.test(docErr), '21 需求文档页和流程索引页没有“下载图片”按钮，直接调用会明确报错', JSON.stringify({ docBtn, flowBtn, docErr }));
+    ok(pg.errors.length === 0, '21 导出过程没有控制台错误', pg.errors.join(' | '));
+    await pg.close();
+
+    /* 超大画面自动降倍率：单边不超过 16384 */
+    const pg2 = await b21.newPage({ width: 1600, height: 1000 });
+    await pg2.goto(fileUrl(ex.file) + '#/p/P01'); await pg2.waitFor('window.__PRD_READY === true', 20000); await sleep(800);
+    const big = await pg2.evaluate('(function () { var s = document.querySelector("#scr"); s.style.height = "9000px"; return W.shot.png().then(function (r) { return { w: r.w, h: r.h, scale: r.scale }; }, function (e) { return { err: e.message }; }); })()');
+    ok(!big.err && big.h <= 16384 && big.scale < 2 && big.scale > 1, '21 画面高度 9000px 时自动降倍率，单边不超过 16384（' + (big.h) + 'px，倍率 ' + (big.scale && big.scale.toFixed(2)) + '）', JSON.stringify(big));
+    await pg2.close();
+
+    /* 托管模式：同源 iframe 能导出，带圆点；读不到时给明确提示 */
+    const hostR = await build(variant(HOSTFX, []), {});
+    ok(hostR.ok, '21 托管样例构建通过', hostR.ok ? '' : JSON.stringify(hostR.report.errors.slice(0, 3)));
+    if (hostR.ok) {
+      const pg3 = await b21.newPage({ width: 1600, height: 1000 });
+      await pg3.goto(fileUrl(hostR.file) + '#/p/C01'); await pg3.waitFor('window.__PRD_READY === true', 20000);
+      const he = await waitHost(pg3); await sleep(800);
+      const h1 = await grab(pg3, 'W.shot.png()');
+      const ih = h1.err ? null : pngInfo(h1.b64);
+      ok(!he && !h1.err && ih.sig === PNG_SIG && ih.kinds > 6, '21 托管模式（同源 iframe）能导出 PNG', h1.err || he);
+      await pg3.evaluate('document.body.classList.add("no-dots"); 1');
+      const h2 = await grab(pg3, 'W.shot.png()');
+      ok(!h2.err && pngInfo(h2.b64).hash !== ih.hash, '21 托管模式切换圆点开关，导出结果不同', h2.err);
+      /* 读不到 iframe 内容（模拟跨域）：给出改用 snap.mjs --view 的提示 */
+      const hint = await pg3.evaluate('(function () { var f = document.querySelector("#hostf"); Object.defineProperty(f, "contentDocument", { get: function () { return null; }, configurable: true }); return W.shot.png().then(function () { delete f.contentDocument; return ""; }, function (e) { delete f.contentDocument; return e.message; }); })()');
+      ok(/snap\.mjs/.test(hint) && /--view/.test(hint), '21 托管 iframe 读不到时提示改用 snap.mjs --view', hint);
+      /* 托管模式下任何导出失败（这里模拟 toBlob 返回空），提示里都带 snap.mjs --view 的替代做法 */
+      const hint2 = await pg3.evaluate('(function () { var o = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (cb) { cb(null); }; return W.shot.png().then(function () { HTMLCanvasElement.prototype.toBlob = o; return ""; }, function (e) { HTMLCanvasElement.prototype.toBlob = o; return e.message; }); })()');
+      ok(/导出失败/.test(hint2) && /snap\.mjs/.test(hint2) && /--view/.test(hint2), '21 托管模式导出失败（如画布太大）：提示里附 snap.mjs --view 替代用法', hint2);
+      /* 根元素字号写进克隆（rem 保真）：给 iframe 里的 html 设 font-size:20px，导出结果和默认 16px 时不同 */
+      const r16 = await grab(pg3, 'W.shot.png()');
+      await pg3.evaluate('document.querySelector("#hostf").contentDocument.documentElement.style.fontSize = "24px"; 1');
+      const r24 = await grab(pg3, 'W.shot.png()');
+      ok(!r16.err && !r24.err && pngInfo(r16.b64).hash !== pngInfo(r24.b64).hash, '21 托管模式：根元素字号（rem 基准）会带进导出图', r16.err || r24.err);
+      await pg3.close();
+    }
+  } finally { await b21.close(); }
+  /* 脚本顺序：shot.js 在 viewer.js 之前 */
+  const iShot = exHtml.indexOf('W.shot = { png: png'), iView = exHtml.indexOf('W.shotInfo = function');
+  ok(iShot > 0 && iView > iShot, '21 shot.js 排在 viewer.js 之前内嵌');
+  const vcss = fs.readFileSync(path.join(SKILL, 'assets', 'runtime', 'viewer.css'), 'utf8');
+  const shotRule = (/\.cap \.shot-btn\{[^}]*\}/.exec(vcss) || [''])[0];
+  ok(/font-size:11\.5px;line-height:1;font-family:inherit/.test(shotRule) && !/font:/.test(shotRule), '21 下载图片按钮的样式没有无效的 font 简写：字号、行高、字体分开写', shotRule);
+  ok(!/\bhtml2canvas\b|\bdom-to-image\b/.test(exHtml), '21 不引入第三方截图库（自研 SVG foreignObject + Canvas）');
+}
+
+/* ---------- 22. 1.5.0 稳定性与其他项 ---------- */
+console.log('\n22. 1.5.0 稳定性与其他项');
+{
+  const bj = await import(pathToFileURL(path.join(here, 'lib', 'browser.mjs')).href);
+  /* 浏览器探测：CHROME_PATH 优先；找不到时能给出明确提示 */
+  ok(typeof bj.findBrowser() === 'string' && fs.existsSync(bj.findBrowser()), '22 findBrowser 找到本机浏览器（CHROME_PATH、常见位置、PATH、Playwright/Puppeteer 缓存）', bj.findBrowser());
+  const saved = { c: process.env.CHROME_PATH };
+  process.env.CHROME_PATH = '/no/such/chrome';
+  let msg = ''; try { bj.findBrowser(); } catch (e) { msg = e.message; }
+  if (saved.c === undefined) delete process.env.CHROME_PATH; else process.env.CHROME_PATH = saved.c;
+  ok(/CHROME_PATH 指向的文件不存在/.test(msg), '22 CHROME_PATH 指向不存在的文件时报明确错误');
+  const brSrc = fs.readFileSync(path.join(here, 'lib', 'browser.mjs'), 'utf8');
+  ok(/getuid\(\) === 0/.test(brSrc) && /--no-sandbox/.test(brSrc) && /ms-playwright/.test(brSrc) && /puppeteer/i.test(brSrc), '22 root 用户自动加 --no-sandbox，并探测 Playwright / Puppeteer 缓存目录');
+
+  /* TEXT：TODO / TBD 只认大写独立词，XXXX 只认大写且不紧邻字母数字 */
+  const txt = (extra) => build(variant(EXAMPLE, [[PROD, "background: '", "background: '" + extra]]), {});
+  for (const [t, bad, label] of [['这是 Todo 清单页面。', false, 'Todo（首字母大写）'], ['手机号 138xxxx1234 脱敏展示。', false, '138xxxx1234'], ['手机号 138XXXX1234 脱敏展示。', false, '138XXXX1234（紧邻数字）'], ['编号 ABXXXXCD。', false, 'ABXXXXCD（紧邻字母）'], ['我们 todo 一下。', false, 'todo（小写）'], ['TODO 补充规则。', true, 'TODO'], ['这里 TBD。', true, 'TBD'], ['金额 XXXX 元。', true, '独立的 XXXX']]) {
+    const r = await txt(t);
+    const got = !r.ok && hasCode(r, 'TEXT');
+    ok(got === bad, '22 TEXT 检查：' + label + (bad ? ' 报占位文字' : ' 不误报'), JSON.stringify(r.report.errors.filter((e) => e.code === 'TEXT').slice(0, 1)));
+  }
+
+  /* ID 字符：含 | 或 / 只提醒不阻止 */
+  const idr = await build(variant(EXAMPLE, [[P03, "id: 'month-pick'", "id: 'month/pick'"], [P03, 'data-fn="month-pick"', 'data-fn="month/pick"']]), {});
+  ok(idr.ok && idr.report.warns.some((w) => w.code === 'ID_CHAR' && /month\/pick/.test(w.msg)), '22 功能点 ID 含 / ：给 ID_CHAR 提醒，不阻止交付', idr.ok ? idr.report.warns.map((w) => w.code).join() : JSON.stringify(idr.report.errors.slice(0, 2)));
+
+  /* 流程 tip：“重点”“时间点”不当成点击动作 */
+  const fl = fs.readFileSync(path.join(here, 'lib', 'flows.mjs'), 'utf8');
+  const clickAt = new Function('tip', fl.slice(fl.indexOf('var CLICK ='), fl.indexOf('/* tip 里要点的按钮文字')) .replace(/^\s*/, '') + '; return clickAt(tip);');
+  ok(clickAt('重点看“待审批”') < 0 && clickAt('时间点是“月初”') < 0 && clickAt('点“确认提交”') === 0 && clickAt('需要点击“保存”') >= 0 && clickAt('先点“新建”，再点“保存”') > 0, '22 tip 按钮名提取：重点、时间点不当成点击动作；点“…”、点击“…”照常识别');
+
+  /* 演示数据缓存：demo 结构变了，旧缓存丢弃，不渲染报错 */
+  const sigDir = variant(EXAMPLE, []);
+  const sg = await build(sigDir, {});
+  const bs = await launch();
+  try {
+    const pg = await bs.newPage({ width: 1600, height: 1000 });
+    await pg.goto(fileUrl(sg.file) + '#/p/M01'); await pg.waitFor('window.__PRD_READY === true', 20000);
+    await pg.evaluate('W.store.balance.sick = 1; W.save(); 1');
+    /* M01 的状态带 set: preset=normal，打开就会把 annual 设回默认，所以用不受状态 set 影响的 sick 验证缓存 */
+    /* 同一个地址只改 hash 不会重新加载，先去 about:blank 再回来 */
+    const reload = async () => { await pg.goto('about:blank'); await pg.goto(fileUrl(sg.file) + '#/p/M01'); await pg.waitFor('window.__PRD_READY === true', 20000); };
+    await reload();
+    const kept = await pg.evaluate('W.store.balance.sick');
+    ok(kept === 1, '22 demo 结构没变时，刷新后保留演示数据缓存', String(kept));
+    await pg.evaluate('(function () { var k = "prd-proto:" + (W.P.id || W.P.name); localStorage.setItem(k, JSON.stringify({ balance: "旧结构是字符串" })); localStorage.setItem(k + ":sig", "{旧签名}"); return k; })()');
+    await reload(); await sleep(400);
+    const fresh = JSON.parse(await pg.evaluate('JSON.stringify({ a: W.store.balance, errs: W.errors ? W.errors.length : 0 })'));
+    ok(fresh.a && fresh.a.sick === 8 && fresh.errs === 0 && pg.errors.length === 0, '22 demo 结构签名不一致时丢弃旧缓存，用默认值渲染，不报错', JSON.stringify(fresh) + pg.errors.join('|'));
+    await pg.close();
+    /* 外链统一 target=_blank；id 只放行 d- 前缀；坏的 % 编码地址不抛错 */
+    const pg2 = await bs.newPage({ width: 1600, height: 1000 });
+    await pg2.goto(fileUrl(sg.file) + '#/doc'); await pg2.waitFor('window.__PRD_READY === true', 20000);
+    const md = JSON.parse(await pg2.evaluate('JSON.stringify((function () { var d = document.createElement("div"); document.body.appendChild(d); W.md.into(d, "[官网](https://example.com) <span id=\\"right\\">x</span> <span id=\\"d-ok\\">y</span> [锚点](#d-ok)"); var a = d.querySelector("a[href^=http]"), anc = d.querySelector("a[href^=\\"#\\"]"); var r = { tgt: a && a.target, rel: a && a.rel, inner: anc && anc.target, ids: Array.from(d.querySelectorAll("[id]")).map(function (x) { return x.id; }), right: document.querySelectorAll("#right").length }; d.remove(); return r; })())'));
+    ok(md.tgt === '_blank' && /noopener/.test(md.rel) && !md.inner && md.ids.join() === 'd-ok' && md.right === 1, '22 外链统一 target=_blank（站内锚点不加）；需求文字里的 id 只放行 d- 前缀，不会抢占 #right', JSON.stringify(md));
+    await pg2.evaluate('location.hash = "#/p/M01?x=%E0%A4%A"; 1'); await sleep(500);
+    ok(pg2.errors.length === 0 && await pg2.evaluate('W.viewerDiag().view') === 'page', '22 地址里有不合法的 % 编码时不抛错', pg2.errors.join('|'));
+    await pg2.close();
+  } finally { await bs.close(); }
+
+  /* 托管：带 defer 的本地脚本按原顺序挪到 </body> 前（DOM 已就绪、仍早于 DOMContentLoaded），脚本里自己的 DOMContentLoaded 监听器照常触发；
+     src 里恰好有 defer 字样的文件不误判；不带 defer 的原地内联 */
+  const dd = variant(HOSTFX, [['existing/crm.html', '</head>', '<script src="d1.js" defer></script>\n<script src="js/defer-utils.js"></script>\n<script src="d2.js" defer="defer"></script>\n</head>']]);
+  fs.mkdirSync(path.join(dd, 'existing', 'js'), { recursive: true });
+  fs.writeFileSync(path.join(dd, 'existing', 'd1.js'), "window.__order = (window.__order || []).concat('d1'); window.__d1Body = !!document.querySelector('#page-customers'); document.addEventListener('DOMContentLoaded', function () { window.__d1Dcl = true; }); var __d1Top = 1;");
+  fs.writeFileSync(path.join(dd, 'existing', 'd2.js'), "window.__order = (window.__order || []).concat('d2'); window.__d2SeesD1 = typeof __d1Top !== 'undefined';");
+  fs.writeFileSync(path.join(dd, 'existing', 'js', 'defer-utils.js'), "window.__order = (window.__order || []).concat('utils'); window.__utilsBody = !!document.querySelector('#page-customers');");
+  const ih = inlineHost(path.join(dd, 'existing', 'crm.html'));
+  const iU = ih.html.indexOf("concat('utils')"), iD1 = ih.html.indexOf("concat('d1')"), iD2 = ih.html.indexOf("concat('d2')"), iBody = ih.html.lastIndexOf('</body>');
+  ok(!/<script[^>]*\bdefer\b/.test(ih.html) && iU > 0 && iU < iD1 && iD1 < iD2 && iD2 < iBody && ih.html.indexOf('showPage') > 0, '22 托管原型：带 defer 的脚本去掉 defer、按原顺序移到 </body> 之前；src="js/defer-utils.js" 不被当成 defer（原地内联在前面）', JSON.stringify({ iU, iD1, iD2, iBody }));
+  const ddb = await build(dd, {});
+  ok(ddb.ok, '22 带 defer 脚本的托管原型构建通过', ddb.ok ? '' : JSON.stringify(ddb.report.errors.slice(0, 2)));
+  if (ddb.ok) {
+    const bd = await launch();
+    try {
+      const pg = await bd.newPage({ width: 1600, height: 1000 });
+      await pg.goto(fileUrl(ddb.file) + '#/p/C01'); await pg.waitFor('window.__PRD_READY === true', 20000);
+      await waitHost(pg); await sleep(500);
+      const r = JSON.parse(await pg.evaluate('JSON.stringify((function () { var w = document.querySelector("#hostf").contentWindow; return { dcl: w.__d1Dcl === true, body: w.__d1Body === true, utilsBody: w.__utilsBody === false, order: w.__order, sees: w.__d2SeesD1 === true }; })())'));
+      ok(r.dcl && r.body && r.sees && r.order && r.order.join() === 'utils,d1,d2', '22 defer 脚本内的 document.addEventListener("DOMContentLoaded") 照常触发；脚本运行时 DOM 已就绪；多个 defer 脚本共享全局、顺序不变', JSON.stringify(r));
+    } finally { await bd.close(); }
+  }
+
+  /* ID_CHAR 也查流程 ID、公共组件 ID 和公共组件功能点 ID */
+  const idf = await build(variant(EXAMPLE, [[PROD, "id: 'f1', name: '员工发起请假'", "id: 'f/1', name: '员工发起请假'"], ['prd/kit.js', "id: 'pc-nav',", "id: 'pc|nav',"], ['prd/kit.js', "fn: 'pc-nav'", "fn: 'pc|nav'"], ['prd/kit.js', "id: 'pc-shell', end: 'pc'", "id: 'pc/shell', end: 'pc'"]]), {});
+  const idw = idf.ok ? idf.report.warns.filter((w) => w.code === 'ID_CHAR').map((w) => w.msg).join('\n') : '';
+  ok(idf.ok && /流程 ID「f\/1」/.test(idw) && /公共组件 ID「pc\/shell」/.test(idw) && /功能点 ID「pc\|nav」/.test(idw), '22 ID_CHAR 也检查流程 ID、公共组件 ID 和公共组件的功能点 ID', idf.ok ? idw : JSON.stringify(idf.report.errors.slice(0, 3)));
+
+  /* @import 无空格写法 */
+  ok(auditSingleFile('<html><head><style>@import"theme.css";</style></head><body></body></html>').some((x) => /@import/.test(x)), '22 auditSingleFile：@import"x.css"（无空格）也算外部资源');
+  const dimp = variant(HOSTFX, [['existing/crm.html', '</head>', '<style>@import"inc.css";</style>\n</head>']]);
+  fs.writeFileSync(path.join(dimp, 'existing', 'inc.css'), '.zzz-inc{color:#123456}');
+  ok(inlineHost(path.join(dimp, 'existing', 'crm.html')).html.includes('.zzz-inc{color:#123456}'), '22 托管原型：@import"inc.css"（无空格）的本地样式也被内联');
+
+  /* new.mjs --force 不覆盖已有 scope.json */
+  const fd = path.join(TMP, 'scaffold-force');
+  execFileSync(process.execPath, [path.join(here, 'new.mjs'), fd, '--name', '强制', '--end', 'pc:后台'], { stdio: 'pipe' });
+  fs.writeFileSync(path.join(fd, 'prd', 'scope.json'), JSON.stringify({ release: 'V9', confirmedAt: '2026-01-02', pages: ['X1'], states: [], fns: [] }));
+  const fo = execFileSync(process.execPath, [path.join(here, 'new.mjs'), fd, '--name', '强制', '--end', 'pc:后台', '--force'], { encoding: 'utf8' });
+  ok(JSON.parse(fs.readFileSync(path.join(fd, 'prd', 'scope.json'), 'utf8')).release === 'V9' && /保留已有的 prd\/scope\.json/.test(fo), '22 new.mjs --force 不覆盖已有的 scope.json，并打印提示', fo.slice(0, 200));
+
+  /* browser.mjs：chromium-* 按版本号数字倒排；Windows PATH 只认 .exe */
+  const brSrc2 = fs.readFileSync(path.join(here, 'lib', 'browser.mjs'), 'utf8');
+  ok(/rev\(b\) - rev\(a\)/.test(brSrc2) && !/\.sort\(\)\.reverse\(\)/.test(brSrc2) && /\['\.exe'\]/.test(brSrc2) && !/'\.cmd'/.test(brSrc2), '22 浏览器探测：chromium-* 目录按版本号数字倒排；Windows 的 PATH 候选只认 .exe');
+  const pwDir = path.join(TMP, 'pw-cache');
+  for (const v of ['chromium-999', 'chromium-1200', 'chromium-1000']) { fs.mkdirSync(path.join(pwDir, v, 'chrome-linux64'), { recursive: true }); fs.writeFileSync(path.join(pwDir, v, 'chrome-linux64', 'chrome'), '#!/bin/sh\n'); fs.chmodSync(path.join(pwDir, v, 'chrome-linux64', 'chrome'), 0o755); }
+  const pick = execFileSync(process.execPath, ['--input-type=module', '-e', `import { findBrowser } from ${JSON.stringify(pathToFileURL(path.join(here, 'lib', 'browser.mjs')).href)}; console.log(findBrowser())`], { encoding: 'utf8', env: { ...process.env, CHROME_PATH: '', PATH: '/nonexistent', HOME: path.join(TMP, 'nohome'), PLAYWRIGHT_BROWSERS_PATH: pwDir } });
+  const pickedLinux = process.platform === 'linux' ? pick.trim() : '';
+  ok(process.platform !== 'linux' || /\/usr\/bin\/|snap\/bin|chromium-1200/.test(pickedLinux), '22 findBrowser：系统路径没有时，从 PLAYWRIGHT_BROWSERS_PATH 取版本号最大的 chromium-1200（不是字典序的 chromium-999）', pickedLinux);
+
+  /* snap.mjs：输出目录里有清单外的 .png 时打印提醒、不删 */
+  const sd = path.join(TMP, 'snap-extra'); fs.mkdirSync(sd, { recursive: true });
+  fs.writeFileSync(path.join(sd, '01-old.png'), 'x');
+  const sx = (() => { try { return execFileSync(process.execPath, [path.join(here, 'snap.mjs'), sg.file, '--only', '--view', '#/p/M01', '--out', sd], { encoding: 'utf8' }); } catch (e) { return String(e.stdout || ''); } })();
+  ok(/提醒：.*不是上次运行登记的 \.png（01-old\.png）/.test(sx) && fs.existsSync(path.join(sd, '01-old.png')), '22 snap.mjs：输出目录里有清单外的旧 .png 时打印提醒，且不删除', sx.slice(0, 300));
+
+  /* 单文件检查：不带 url() 的本地 @import */
+  ok(auditSingleFile('<html><head><style>@import "theme.css";</style></head><body></body></html>').some((x) => /@import/.test(x)), '22 auditSingleFile：不带 url() 的本地 @import 也算外部资源');
+  ok(auditSingleFile('<html><head><style>@import "data:text/css,a{}";</style></head><body></body></html>').length === 0, '22 auditSingleFile：data: 的 @import 不算');
+
+  /* readProduct 沙箱有 h；probe-host 复用 W.host.INTERACTIVE */
+  const hp = path.join(TMP, 'prod-h'); fs.mkdirSync(hp, { recursive: true });
+  fs.writeFileSync(path.join(hp, 'product.js'), "W.product({ id: 'x', name: String(h.esc('a')) + 'n' });");
+  const { readProduct } = await import(pathToFileURL(path.join(here, 'build.mjs')).href);
+  ok(readProduct(path.join(hp, 'product.js')).name === 'n', '22 readProduct 沙箱里有 h（product.js 里引用 h.* 不再报错）');
+  const probeSrc = fs.readFileSync(path.join(here, 'probe-host.mjs'), 'utf8');
+  ok(/opts\.inter/.test(probeSrc) && /W\.host\.INTERACTIVE/.test(probeSrc) && !/var INTER = '/.test(probeSrc), '22 probe-host 复用 W.host.INTERACTIVE，不再自己维护一份选择器');
+
+  /* build.launch 失败：临时目录不泄漏；--quiet 只输出错误和一行汇总 */
+  const before = fs.readdirSync(os.tmpdir()).filter((n) => /^prd-offline-/.test(n)).length;
+  const oldCp = process.env.CHROME_PATH; process.env.CHROME_PATH = '/bin/false';
+  let threw = false; try { await build(variant(EXAMPLE, []), {}); } catch (e) { threw = true; }
+  if (oldCp === undefined) delete process.env.CHROME_PATH; else process.env.CHROME_PATH = oldCp;
+  const after = fs.readdirSync(os.tmpdir()).filter((n) => /^prd-offline-/.test(n)).length;
+  ok(threw && after <= before, '22 浏览器启动失败时 build 抛错，且不泄漏 prd-offline-* 临时目录', before + '→' + after);
+  const BUILD = path.join(here, 'build.mjs');
+  const runB = (args) => { try { return { code: 0, out: execFileSync(process.execPath, [BUILD, ...args], { encoding: 'utf8' }) }; } catch (e) { return { code: e.status, out: String(e.stdout || '') }; } };
+  const qd = variant(EXAMPLE, []);
+  const q1 = runB([qd, '--quiet']);
+  ok(q1.code === 0 && q1.out.trim().split('\n').length === 1 && /^✓ 请假审批 V1\.0：页面 7/.test(q1.out), '22 --quiet 成功时只输出一行汇总', q1.out);
+  const qBad = variant(EXAMPLE, [[P03, "desc: '选择要统计的自然月，切换后表格和合计同时刷新。',", "desc: '',"]]);
+  const q2 = runB([qBad, '--quiet']);
+  ok(q2.code === 1 && /\[FN_DESC\]/.test(q2.out) && /^✗ 请假审批/m.test(q2.out) && !/提醒 \d+ 条/.test(q2.out) && !/页面 \d+ · 状态 \d+ · 功能点 \d+ · 渲染/.test(q2.out), '22 --quiet 失败时只列错误和一行汇总', q2.out.slice(0, 300));
+
+  /* --scope-baseline：第二次构建复用第一次的走查结果（流程只走一遍） */
+  const sb = variant(EXAMPLE, []);
+  const sbR = await build(sb, { scopeBaseline: true });
+  ok(sbR.ok && sbR.baseline && sbR.report.stats.flowWalk && sbR.report.stats.flowWalk.flows === 2, '22 --scope-baseline 复用首次走查结果，刷新基线后交付文件仍带走查统计', sbR.ok ? '' : JSON.stringify(sbR.report.errors.slice(0, 2)));
+
+  /* 脚手架预写 scope.json：含脚手架页面和公共导航，空模板构建不报 SCOPE_ADDED（漏写公共导航） */
+  const nd = path.join(TMP, 'scaffold-scope');
+  execFileSync(process.execPath, [path.join(here, 'new.mjs'), nd, '--name', '范围测试', '--end', 'pc:后台', '--end', 'mobile:手机'], { stdio: 'pipe' });
+  const sc = JSON.parse(fs.readFileSync(path.join(nd, 'prd', 'scope.json'), 'utf8'));
+  ok(sc.pages.join() === 'P01,M01' && sc.states.join() === 'P01/default,M01/default' && sc.fns.includes('公共/pc-shell/pc-nav') && sc.fns.includes('公共/m-shell/m-tab') && /^\d{4}-\d{2}-\d{2}$/.test(sc.confirmedAt), '22 new.mjs 预写 prd/scope.json：脚手架页面、默认状态和公共导航', JSON.stringify(sc).slice(0, 300));
+  const scb = await build(nd, {});
+  ok(!scb.report.errors.some((e) => e.code === 'SCOPE_FILE') && !scb.report.warns.some((w) => w.code === 'SCOPE_ADDED' && /导航/.test(w.msg)), '22 预写的 scope.json 合法，公共导航不会冒出 SCOPE_ADDED', JSON.stringify(scb.report.warns.filter((w) => /SCOPE/.test(w.code)).slice(0, 3)));
+  const hs = path.join(TMP, 'scaffold-scope-host');
+  execFileSync(process.execPath, [path.join(here, 'new.mjs'), hs, '--name', '托管范围', '--host', path.join(HOSTFX, 'existing', 'crm.html')], { stdio: 'pipe' });
+  ok(JSON.parse(fs.readFileSync(path.join(hs, 'prd', 'scope.json'), 'utf8')).fns.length === 0, '22 托管模式预写的 scope.json 没有公共导航功能点');
+
+  /* hints：ROLE_ID、FIELD_REQ 有提示 */
+  const hints = (await import(pathToFileURL(path.join(here, 'lib', 'hints.mjs')).href)).HINTS;
+  ok(hints.ROLE_ID && hints.FIELD_REQ, '22 hints 补全 ROLE_ID 和 FIELD_REQ');
+  /* snap.mjs：没有要截的视图时退出码 2（try 内不再直接 process.exit，清单仍写入） */
+  const sn = (() => { try { execFileSync(process.execPath, [path.join(here, 'snap.mjs'), sg.file, '--only', '--out', path.join(TMP, 'snap-none')], { stdio: 'pipe' }); return 0; } catch (e) { return e.status; } })();
+  ok(sn === 2, '22 snap.mjs 没有要截的视图时退出码 2（走统一收尾，浏览器正常关闭）', String(sn));
 }
 
 console.log('\n结果：' + pass + ' 通过，' + failN + ' 失败');

@@ -188,13 +188,7 @@ acts: {
 
 ## 样式覆盖（高保真）
 
-高保真的视觉由模型自行设计，做法、要求和自查见 `references/hifi.md`。这里只说机制：
-
-1. 在 `prd/theme.css` 覆盖 `.ab` 上的设计变量（`--ink --acc --line --fill --r --font` 等）。构建时它排在 `wire.css` 后面内联进交付文件。
-2. 需要时在 `theme.css` 里重写组件类（`.btn .card .tbl .inp .tag` 等）。选择器要带 `.ab` 前缀（如 `.ab .btn`），组件样式只作用于画板内，外壳不受影响。只改 PC 画板用 `.ab[data-device="pc"]`。
-3. 组件不够用时，在 `prd/` 根目录新建 JS（如 `theme-kit.js`）覆盖或新增 `h.xxx`，页面统一调用。只改 PC 端时用 `W.device === 'pc'` 判断，手机端调用原实现。
-
-页面代码、需求数据和检查规则都不用改。
+覆盖设计变量、重写组件类、写 `theme-kit.js` 的机制和约束都在 `references/hifi.md`（“写法约束”一节），这里不重复。页面代码、需求数据和检查规则都不用改。
 
 课程管理样例的 `prd/theme-kit.js` 提供了下面几个组件，项目可以照抄后改：
 

@@ -14,14 +14,23 @@ import fs from 'node:fs';
 function helper() {
   if (window.__flowWalk) return;
   var W = window.W;
-  var LAYERS = ['drawer', 'sheet', 'modal', 'popover', 'alert'];
   var norm = function (s) { return String(s == null ? '' : s).replace(/\s+/g, ''); };
   function flow(fid) { return (W.P.flows || []).find(function (f) { return f.id === fid; }); }
+  /* 1.4.0 及以前构建的 HTML 没有 W.stOf / W.topLayer，本地回退一份，旧产物也能走查和截图 */
   function stOf(id, st) {
+    if (W.stOf) return W.stOf(id, st);
     var p = W.pages[id];
     if (!p) return st || '';
     if (st && p.states.some(function (s) { return s.id === st; })) return st;
     return p.states[0] ? p.states[0].id : '';
+  }
+  function topLayer(root) {
+    if (W.topLayer) return W.topLayer(root);
+    var order = ['drawer', 'sheet', 'modal', 'popover', 'alert'];
+    var ls = Array.prototype.slice.call(root.querySelectorAll('[data-layer]'));
+    if (!ls.length) return null;
+    ls.sort(function (a, b) { return order.indexOf(a.getAttribute('data-layer')) - order.indexOf(b.getAttribute('data-layer')); });
+    return ls[ls.length - 1];
   }
   function hosted(id) { var p = W.pages[id]; return !!(p && W.host.isHosted(p)); }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -64,9 +73,7 @@ function helper() {
   function cands() {
     var ab = document.querySelector('#ab');
     if (!ab) return [];
-    var ls = Array.prototype.slice.call(ab.querySelectorAll('[data-layer]'));
-    ls.sort(function (a, b) { return LAYERS.indexOf(a.dataset.layer) - LAYERS.indexOf(b.dataset.layer); });
-    var top = ls.length ? ls[ls.length - 1] : ab;
+    var top = topLayer(ab) || ab;
     var els = Array.prototype.slice.call(top.querySelectorAll('[data-go],[data-act]'));
     Array.prototype.forEach.call(ab.querySelectorAll('[data-demo] [data-go],[data-demo] [data-act],[data-demo][data-go]'), function (el) { if (els.indexOf(el) < 0) els.push(el); });
     return els.filter(function (el) {
@@ -77,10 +84,18 @@ function helper() {
       return { el: el, go: go, st: go && W.pages[go] ? stOf(go, st) : '', act: el.dataset.act || '', text: label(el) };
     });
   }
+  /* tip 里的“点”是不是点击动作：排除“重点”“时间点”“有点”“点数”等词里的点；“点击”、“需要点“保存””始终算 */
+  var CLICK = /点击|(?<=要)点(?=[“"「『])|(?<![重要优缺时间地起终焦特观论据节亮标句零分切入支撑痛难盲弱卖评基拐顶端站景疑得几半整钟百一有这那每某些])点(?![数位评缀滴名状阵子心])/g;
+  function clickAt(tip) {
+    var s = String(tip || ''), m, k = -1;
+    CLICK.lastIndex = 0;
+    while ((m = CLICK.exec(s))) k = m.index;
+    return k;
+  }
   /* tip 里要点的按钮文字：最后一个“点”字后面引号括起来的文字（如 点“确认提交”）；tip 里没有“点”时取全部引号，从后往前。
      named：tip 用“点“X””点名了按钮（有“点”字，后面有引号） */
   function quotes(tip) {
-    var s = String(tip || ''), k = s.lastIndexOf('点');
+    var s = String(tip || ''), k = clickAt(s);
     var out = [], re = /[“"「『]([^”"」』\n]{1,40})[”"」』]/g, m;
     while ((m = re.exec(k >= 0 ? s.slice(k) : s))) out.push(m[1].trim());
     out = (k >= 0 ? out : out.reverse()).filter(Boolean);
@@ -128,7 +143,7 @@ function helper() {
       return { skip: 'none' };
     }
     /* 写了 see 的跨页步骤：上一步 tip 没写“点”、这一步只切数据场景，才算演示切换 */
-    if (presetOnly(step.set) && String(prev.tip || '').indexOf('点') < 0) return { skip: 'preset' };
+    if (presetOnly(step.set) && clickAt(prev.tip) < 0) return { skip: 'preset' };
     if (exact.length) return { c: exact[0], why: 'go' };
     /* 画面上只有一个去这一页的按钮：点它，到错了地方照实报 */
     var page = cs.filter(function (c) { return c.go === want.p && !c.act; });
@@ -213,16 +228,13 @@ export function seeLine(fw) {
   return 'see ' + fw.see + ' 条，' + (bad.length ? bad.join('，') : '全部看到');
 }
 
-/* 走查全部流程。opts.shots：截图目录（不传不截）；opts.log：逐步打印 */
+/* 走查全部流程。opts.shots：截图目录（不传不截）；opts.onShot(文件名)：每写一张截图回调；opts.log：逐步打印 */
 export async function walkFlows(page, opts = {}) {
   await page.evaluate('(' + helper.toString() + ')(); 1');
   const flows = JSON.parse(await page.evaluate('JSON.stringify(__flowWalk.list())'));
   const res = { flows: [], errors: [], warns: [], stats: { flows: flows.length, steps: 0, clicked: 0, jumped: 0, see: 0, seeFailed: 0, seeUnchecked: 0, shots: 0 } };
   const log = opts.log || (() => {});
-  if (opts.shots) {
-    fs.mkdirSync(opts.shots, { recursive: true });
-    for (const n of fs.readdirSync(opts.shots)) if (/^f\d+-\d+.*\.png$/.test(n)) fs.unlinkSync(path.join(opts.shots, n));
-  }
+  if (opts.shots) fs.mkdirSync(opts.shots, { recursive: true });   /* 清理上次截图由调用方（snap.mjs）按登记清单做，这里不删目录里的文件 */
   for (let fi = 0; fi < flows.length; fi++) {
     const f = flows[fi];
     const tag = num(fi) + ' ' + f.name;
@@ -286,6 +298,7 @@ export async function walkFlows(page, opts = {}) {
         const name = 'f' + (fi + 1) + '-' + String(j + 1).padStart(2, '0') + '-' + where(s).replace(/[^\w\u4e00-\u9fa5-]+/g, '_').slice(0, 40) + '.png';
         await page.screenshot(path.join(opts.shots, name));
         item.shot = name;
+        if (opts.onShot) opts.onShot(name);
         res.stats.shots++;
       }
       const to = where(s);

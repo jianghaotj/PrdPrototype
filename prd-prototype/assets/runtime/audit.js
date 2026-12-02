@@ -8,7 +8,6 @@
   var NAV_PREFIX = /^(?:进入|查看|去|前往|返回|打开|了解|预览)/;
   W.SUBMIT_WORDS = SUBMIT.source;
   var CONTROL = 'input,select,textarea,[data-ctl],[contenteditable=""],[contenteditable="true"]';
-  var LAYER_ORDER = ['drawer', 'sheet', 'modal', 'popover', 'alert'];
   /* 原生页面的可交互元素：组件属性 + 与托管模式相同的通用识别（onclick、role、summary、可编辑等），避免自定义控件漏扫 */
   var NATIVE_INTERACTIVE = '[data-go],[data-act],button,a,input,select,textarea,[data-ctl],' + W.host.INTERACTIVE;
 
@@ -117,9 +116,9 @@
       state: 'id label when layer set enter match changes',
       fn: 'id name desc fields rules errors empty perm src status statusNote ui gap dot sel text changes ac roles',
       field: 'key name type required def options rule status statusNote changes',
-      product: 'id name date fidelity version current releases background goals scope roles ends groups rules nfr dict flows flowMap sections todo demo scenarios clarify out demoNote outOfScope stage',
+      product: 'id name date fidelity version current releases background goals scope roles ends groups rules nfr dict flows sections todo demo scenarios clarify out demoNote outOfScope stage',
       flow: 'id name ends preset set desc steps changes',
-      step: 'p st tip label set branch see'
+      step: 'p st tip label set see'
     };
     function unknown(obj, kind, where) {
       if (!obj || typeof obj !== 'object') return;
@@ -142,11 +141,19 @@
       g.fns.forEach(function (f) { checkFn(f, null, '公共组件「' + (g.title || g.id) + '」'); unknown(f, 'fn', '公共组件「' + (g.title || g.id) + '」功能点「' + (f.name || f.id) + '」'); });
     });
     var sharedIds = {};
-    W.sharedGroups.forEach(function (g) { g.fns.forEach(function (f) { var k = g.end + ':' + f.id; if (sharedIds[k]) E('FN_DUP', '公共组件功能点 ID 重复：' + f.id); sharedIds[k] = 1; }); });
-
+    /* ID 里的 | 和 / 会和路由（#/p/页面/状态）、流程步骤（流程|步）、范围基线（页面/功能点）的分隔符冲突，只提醒 */
+    function idChars(id, what) {
+      if (typeof id === 'string' && /[|\/]/.test(id)) Wn('ID_CHAR', what + '「' + id + '」含有 | 或 /，会和页面地址、流程步骤、范围基线的分隔符冲突，建议只用字母、数字、短横线和下划线');
+    }
+    W.sharedGroups.forEach(function (g) {
+      idChars(g.id, '公共组件 ID');
+      g.fns.forEach(function (f) { var k = g.end + ':' + f.id; if (sharedIds[k]) E('FN_DUP', '公共组件功能点 ID 重复：' + f.id); sharedIds[k] = 1; idChars(f.id, '公共组件「' + (g.title || g.id) + '」的功能点 ID'); });
+    });
+    (P.flows || []).forEach(function (f) { idChars(f.id, '流程 ID'); });
     function checkFn(f, p, where) {
       var w = where + ' · 功能点「' + (f.name || f.id) + '」';
       if (!f.id) E('FN', where + '：有功能点缺少 id');
+      else idChars(f.id, w + ' 的 ID');
       if (!f.name) E('FN', w + ' 缺少 name');
       if (D.removed(f)) { checkChanges(f, w); return; }
       if (f.gap != null && (typeof f.gap !== 'string' || f.gap.length < 4)) E('FN', w + ' 的 gap 要写成一句话：原型里缺了什么、以哪份需求为准');
@@ -195,6 +202,7 @@
       unknown(p, 'page', where);
       p.states.forEach(function (s) { unknown(s, 'state', where + ' 状态「' + (s.label || s.id) + '」'); checkChanges(s, where + ' 状态「' + (s.label || s.id) + '」'); });
       p.fns.forEach(function (f) { unknown(f, 'fn', where + ' 功能点「' + (f.name || f.id) + '」'); (f.fields || []).forEach(function (x) { unknown(x, 'field', where + ' 功能点「' + (f.name || f.id) + '」的字段「' + (x.name || x.key) + '」'); }); });
+      idChars(p.id, '页面 ID');
       if (!p.title) E('PAGE', p.id + ' 缺少 title');
       if (!p.goal) M('PAGE', where + ' 缺少页面目标 goal（谁在什么情况下用这个页面完成什么）');
       if (!p.states.length) E('STATE', where + ' 没有声明页面状态 states（至少一个默认状态）');
@@ -203,6 +211,7 @@
         if (!s.id || !s.label) E('STATE', where + '：状态需要 id 和 label');
         if (sids[s.id]) E('STATE', where + '：状态 ID 重复「' + s.id + '」');
         sids[s.id] = 1;
+        idChars(s.id, where + ' 的状态 ID');
         if (!s.when || String(s.when).length < 4) M('STATE_WHEN', where + ' 的状态「' + (s.label || s.id) + '」缺少出现条件 when（什么数据或操作下会看到这个状态）');
         if (s.layer && ['modal', 'drawer', 'sheet', 'alert', 'popover'].indexOf(s.layer) < 0) E('STATE', where + ' 的状态「' + s.label + '」layer 只能是 modal / drawer / sheet / alert / popover');
         if (s.set) checkSet(s.set, where + ' 状态「' + s.label + '」');
@@ -226,7 +235,6 @@
       if (m && presetIds.indexOf(m[1].trim()) < 0) E('PRESET', where + ' 引用了未登记的演示预设「' + m[1].trim() + '」');
       if (typeof set === 'object' && set.preset && presetIds.indexOf(set.preset) < 0) E('PRESET', where + ' 引用了未登记的演示预设「' + set.preset + '」');
     }
-    if (P.flowMap != null && P.flowMap !== false && typeof P.flowMap !== 'string') E('FLOW', 'product.flowMap 只能写 Mermaid 文本（手写总流程图）或 false（不画总流程图）；不写时由核心流程自动汇总');
     (P.flows || []).forEach(function (f) {
       if (!f.id || !f.name) E('FLOW', '核心流程需要 id 和 name');
       if (!f.steps || !f.steps.length) E('FLOW', '流程「' + f.name + '」没有步骤');
@@ -234,9 +242,6 @@
       (f.steps || []).forEach(function (s, i) {
         var p = W.pages[s.p];
         unknown(s, 'step', '流程「' + f.name + '」第 ' + (i + 1) + ' 步');
-        /* branch：分支条件，标在总流程图里进入这一步的箭头上 */
-        if (s.branch != null && (typeof s.branch !== 'string' || !s.branch.trim())) E('FLOW', '流程「' + f.name + '」第 ' + (i + 1) + ' 步的 branch 要写成一小段文字（分支条件，如“余额不足”）');
-        else if (s.branch && s.branch.trim().length > 12) Wn('FLOW', '流程「' + f.name + '」第 ' + (i + 1) + ' 步的 branch 有 ' + s.branch.trim().length + ' 个字，总流程图的箭头上放不下，建议 12 字以内');
         /* see：按流程真点到这一步时，画面上应该有的文字（构建时走查核对） */
         if (s.see != null && !(typeof s.see === 'string' ? s.see.trim() : Array.isArray(s.see) && s.see.length && s.see.every(function (x) { return typeof x === 'string' && x.trim(); }))) E('FLOW', '流程「' + f.name + '」第 ' + (i + 1) + ' 步的 see 要写成画面上应该出现的文字，如 \'待审批\'，多段写成数组');
         if (!p) E('FLOW', '流程「' + f.name + '」第 ' + (i + 1) + ' 步的页面「' + s.p + '」不存在');
@@ -259,7 +264,7 @@
           var m = /!\[[^\]]*\]\(\s*(?!data:image\/)([^)\s]+)|<img\b[^>]*\bsrc\s*=\s*["']?(?!data:image\/)([^"'\s>]+)/i.exec(v);
           if (m) bad.push(where + '：' + (m[1] || m[2]).slice(0, 60));
           if (/\uFFFD|锟斤拷|烫烫烫/.test(v)) E('TEXT', where + ' 出现乱码字符');
-          if (/\b(?:TODO|TBD|lorem ipsum)\b|待补充|此处填写|XXX{2,}/i.test(v)) E('TEXT', where + ' 还有占位文字：' + v.slice(0, 40));
+          if (/\b(?:TODO|TBD)\b|\b[Ll]orem [Ii]psum\b|待补充|此处填写|(?<![A-Za-z0-9])X{4,}(?![A-Za-z0-9])/.test(v)) E('TEXT', where + ' 还有占位文字：' + v.slice(0, 40));
         } else if (Array.isArray(v)) v.forEach(function (x, i) { walk(x, where); });
         else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { if (typeof v[k] !== 'function' && k !== 'enter' && k !== 'boot' && k !== 'demo') walk(v[k], where); });
       }
@@ -324,12 +329,7 @@
         }
       }
     }
-    function topLayer(root) {
-      var ls = Array.prototype.slice.call(root.querySelectorAll('[data-layer]'));
-      if (!ls.length) return null;
-      ls.sort(function (a, b) { return LAYER_ORDER.indexOf(a.getAttribute('data-layer')) - LAYER_ORDER.indexOf(b.getAttribute('data-layer')); });
-      return ls[ls.length - 1];
-    }
+    function topLayer(root) { return W.topLayer(root); }
     /* 弹层下方的底层页面可能来自其他页面（如列表上的详情抽屉），按 ID 在同端页面中查找 */
     function findAny(p, id) {
       var r = W.findFn(p, id);

@@ -10,11 +10,14 @@ import { fileURLToPath } from 'node:url';
 import { launch, fileUrl, sleep, waitHost } from './lib/browser.mjs';
 import { walkFlows, seeLine } from './lib/flows.mjs';
 import { HINTS } from './lib/hints.mjs';
+import { natural, walkJs } from './lib/files.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.resolve(here, '..');
 const RT = path.join(SKILL, 'assets', 'runtime');
 const VENDOR = path.join(SKILL, 'assets', 'vendor');
+/* 技能版本：写进交付文件的 <meta name="generator">，与 CHANGELOG、README 同步 */
+export const SKILL_VERSION = '1.5.0';
 
 function die(msg, code = 2) { console.error('✗ ' + msg); process.exit(code); }
 function parseArgs(argv) {
@@ -37,18 +40,6 @@ function parseArgs(argv) {
   return o;
 }
 const read = (f) => fs.readFileSync(f, 'utf8');
-function natural(a, b) { return a.localeCompare(b, 'zh-CN', { numeric: true }); }
-function walkJs(dir) {
-  if (!fs.existsSync(dir)) return [];
-  const out = [];
-  for (const name of fs.readdirSync(dir).sort(natural)) {
-    const f = path.join(dir, name);
-    const st = fs.statSync(f);
-    if (st.isDirectory()) out.push(...walkJs(f));
-    else if (/\.js$/i.test(name)) out.push(f);
-  }
-  return out;
-}
 export function locate(input) {
   const abs = path.resolve(input || '.');
   if (fs.existsSync(path.join(abs, 'prd', 'product.js'))) return { project: abs, prd: path.join(abs, 'prd') };
@@ -61,7 +52,7 @@ export function readProduct(file) {
   const noop = () => {};
   const hp = new Proxy({}, { get: () => () => '' });
   const W = { product: (c) => { cfg = c; }, page: noop, reg: noop, shared: noop, h: hp, acts: {} };
-  const sandbox = { window: { W }, W, console: { log: noop, warn: noop, error: noop }, Date, JSON, Math };
+  const sandbox = { window: { W }, W, h: hp, console: { log: noop, warn: noop, error: noop }, Date, JSON, Math };
   try { vm.runInNewContext(read(file), sandbox, { filename: file, timeout: 2000 }); } catch (e) { die('product.js 执行出错：' + e.message); }
   if (!cfg) die('product.js 中没有调用 W.product({...})');
   return cfg;
@@ -85,7 +76,7 @@ function localPath(base, u) { try { return path.resolve(base, decodeURI(u.split(
  * 带 layer() / supports() 的无法原样保持，交给 onBad 报错。
  * url() 里的远程地址只作为图片、字体提醒，不在这里阻止。 */
 function inlineCssUrls(css, base, warns, src, remote, onStyle, onBad, depth = 0) {
-  const re = /@import\s+(?:url\(\s*(["']?)([^"')]+)\1\s*\)|(["'])([^"']+)\3)([^;]*);|url\(\s*(["']?)([^"')]+)\6\s*\)/gi;
+  const re = /@import(?![A-Za-z0-9_-])(?:\s*url\(\s*(["']?)([^"')]+)\1\s*\)|\s*(["'])([^"']+)\3)([^;]*);|url\(\s*(["']?)([^"')]+)\6\s*\)/gi;
   return css.replace(re, (m, q1, u1, q3, u3, cond, q6, u6) => {
     if (/^@import/i.test(m)) {
       const u = u1 || u3;
@@ -148,6 +139,10 @@ export function inlineHost(file, opts = {}) {
     const media = (attr(tag, 'media') || '').trim();
     return '<style' + (media && media !== 'all' ? ' media="' + media.replace(/"/g, '&quot;') + '"' : '') + '>\n' + inlineCssUrls(read(f), path.dirname(f), warns, href, remote, onStyle, onBad) + '\n</style>';
   });
+  /* 带 defer 的本地脚本：原来要等页面解析完、在 DOMContentLoaded 之前按顺序执行。内联后 defer 不再生效，
+     所以去掉 defer 属性，按原顺序挪到 </body> 之前：此时 DOM 已就绪，且仍早于 DOMContentLoaded，
+     脚本里自己写的 document.addEventListener('DOMContentLoaded', …) 照常触发。module 脚本本来就延后，原地内联 */
+  const deferred = [];
   html = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (m, attrs, body) => {
     const src = attr('<x ' + attrs + '>', 'src');
     if (!src) return m;
@@ -155,8 +150,20 @@ export function inlineHost(file, opts = {}) {
     const f = localPath(base, src);
     if (!fs.existsSync(f)) { warns.push('托管原型引用的脚本不存在：' + src); return m; }
     const js = read(f).replace(/<\/script/gi, '<\\/script');
-    return '<script' + attrs.replace(/\s*\bsrc\s*=\s*(["'])[^"']*\1|\s*\bsrc\s*=\s*[^\s>]+/i, '') + '>\n' + js + '\n</script>';
+    const noSrc = attrs.replace(/\s*\bsrc\s*=\s*(["'])[^"']*\1|\s*\bsrc\s*=\s*[^\s>]+/i, '');
+    /* 只在去掉 src 之后的属性里找 defer，避免 src="js/defer-utils.js" 这类文件名误判 */
+    const DEFER = /(?:^|\s)defer(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?(?=\s|$)/i;
+    if (DEFER.test(noSrc) && !/\btype\s*=\s*["']?module/i.test(noSrc)) {
+      deferred.push('<script' + noSrc.replace(DEFER, '') + '>\n' + js + '\n</script>');
+      return '';
+    }
+    return '<script' + noSrc + '>\n' + js + '\n</script>';
   });
+  if (deferred.length) {
+    const at = html.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
+    const block = deferred.join('\n') + '\n';
+    html = at >= 0 ? html.slice(0, at) + block + html.slice(at) : html + '\n' + block;
+  }
   html = html.replace(/(<(?:img|source|video|audio)\b[^>]*?\b(?:src|poster)\s*=\s*)(["'])([^"']+)\2/gi, (m, pre, q, u) => {
     if (isInline(u)) return m;
     if (isRemote(u)) { remote.push(u); warns.push('托管原型引用了网络图片 ' + u + '，断网时不显示'); return m; }
@@ -186,6 +193,13 @@ export function auditSingleFile(html) {
   styles.forEach((css) => {
     (css.match(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi) || []).forEach((u) => {
       const v = /url\(\s*(["']?)([^"')]+)\1/i.exec(u)[2];
+      if (!isInline(v)) issues.push('CSS ' + u.slice(0, 80));
+    });
+  });
+  /* 不带 url() 的 @import "x.css"：交付后找不到这个文件（上面只查了 url(...)） */
+  styles.forEach((css) => {
+    (css.match(/@import\s*(?!url\()(["'])([^"']+)\1/gi) || []).forEach((u) => {
+      const v = /@import\s*(["'])([^"']+)\1/i.exec(u)[2];
       if (!isInline(v)) issues.push('CSS ' + u.slice(0, 80));
     });
   });
@@ -283,30 +297,28 @@ export async function build(input, opts = {}) {
   });
 
   const allText = userJs.map((x) => x.src).join('\n');
-  /* 需求文字里写了 ```mermaid 才在交付文件里内嵌 Mermaid 库（约 3.5 MB）。
-     总流程图在构建时预先渲染成 SVG 内嵌（prd-mermaid），交付文件不为它内嵌 Mermaid；检查页和草稿要现场渲染，所以有流程时也带上 */
+  /* 需求文字里写了 ```mermaid 才在交付文件里内嵌 Mermaid 库（约 3.5 MB） */
   const needMermaid = /```\s*mermaid/.test(allText);
-  const hasFlowMap = Array.isArray(cfg.flows) && cfg.flows.length > 0 && cfg.flowMap !== false;
   const vendorBase = [read(path.join(VENDOR, 'purify.min.js')), read(path.join(VENDOR, 'marked.umd.js'))];
-  const mermaidJs = needMermaid || hasFlowMap ? read(path.join(VENDOR, 'mermaid.min.js')) : '';
+  const mermaidJs = needMermaid ? read(path.join(VENDOR, 'mermaid.min.js')) : '';
   const rt = (n) => read(path.join(RT, n));
   const appScripts = [
     rt('core.js'), rt('behave.js'), rt('md.js'), rt('doc.js'), rt('host.js'), rt('audit.js'),
     ...userJs.map((x) => '/* ' + path.relative(prd, x.f).split(path.sep).join('/') + ' */\n' + x.src),
-    rt('comments.js'), rt('viewer.js')
+    rt('comments.js'), rt('shot.js'), rt('viewer.js')
   ];
   appScripts.forEach((s) => { if (/<\/script/i.test(s)) die('运行时脚本中出现 </script'); });
   const scriptsFor = (withMermaid) => [...vendorBase, ...(withMermaid ? [mermaidJs] : []), ...appScripts];
   const title = (cfg.name || '原型') + ' · ' + release + (proto ? ' · 原型' : ' · 原型需求');
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  /* o.mermaid：是否内嵌 Mermaid 库；o.pre：构建时预先渲染的图 { Mermaid 代码: SVG } */
+  /* o.mermaid：是否内嵌 Mermaid 库 */
   const assemble = (audit, o = {}) => [
     '<!doctype html>',
     '<html lang="zh-CN">',
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<meta name="generator" content="prd-prototype">',
+    '<meta name="generator" content="prd-prototype ' + SKILL_VERSION + '">',
     '<meta name="prd-release" content="' + esc(release) + '">',
     proto ? '<meta name="prd-stage" content="prototype">' : '',
     '<title>' + esc(title) + '</title>',
@@ -318,10 +330,9 @@ export async function build(input, opts = {}) {
     '<div id="app"><header id="top"></header><aside id="left"></aside><main id="stagewrap"><div id="stage"><div id="stage-in"></div></div><div id="flowbar"></div></main><aside id="right"></aside></div>',
     '<script type="application/json" id="prd-audit">' + (audit ? escJson(audit) : '') + '</script>',
     '<script type="application/json" id="prd-scope">' + (scope ? escJson(scope) : '') + '</script>',
-    o.pre && Object.keys(o.pre).length ? '<script type="application/json" id="prd-mermaid">' + escJson(o.pre) + '</script>' : '',
     ...hostBlocks,
     ...scriptsFor(!!o.mermaid).map((s) => '<script>\n' + s + '\n</script>'),
-    licenseComment('DOMPurify 3.2.7（Apache-2.0 / MPL-2.0）', 'DOMPurify-LICENSE'),
+    licenseComment('DOMPurify 3.5.0（Apache-2.0 / MPL-2.0）', 'DOMPurify-LICENSE'),
     licenseComment('Marked 18.0.7（MIT）', 'marked-LICENSE'),
     o.mermaid ? licenseComment('Mermaid 11.16.0（MIT）', 'mermaid-LICENSE') : '',
     '</body>',
@@ -332,17 +343,19 @@ export async function build(input, opts = {}) {
   const base = path.basename(outName, '.html');
   if (opts.draft) {
     const draft = path.join(tmpDir, base + '.draft.html');
-    fs.writeFileSync(draft, assemble(null, { mermaid: needMermaid || hasFlowMap }));
+    fs.writeFileSync(draft, assemble(null, { mermaid: needMermaid }));
     return { ok: true, draft: true, file: draft, release, name: cfg.name };
   }
 
   /* 断网检查：复制到系统临时目录，禁止所有网络请求地址后逐状态运行检查，并记录页面发出的网络请求 */
   const offlineDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prd-offline-'));
   const tmp = path.join(offlineDir, base + '.check.html');
-  fs.writeFileSync(tmp, assemble(null, { mermaid: needMermaid || hasFlowMap }));
-  const browser = await launch();
+  fs.writeFileSync(tmp, assemble(null, { mermaid: needMermaid }));
+  let browser;
+  try { browser = await launch(); } catch (e) { try { fs.rmSync(offlineDir, { recursive: true, force: true }); } catch (x) {} throw e; }
+  let walkRes = null;
   let report, markdown = null, jsErrors = [], netReqs = [];
-  let csvSheets = null, csvRows = null, pageList = null, preSvg = null;
+  let csvSheets = null, csvRows = null, pageList = null;
   /* 资源加载失败（原型引用的图片、字体不存在）不阻止交付，作为提醒；脚本错误仍阻止 */
   const addJsErr = (m) => {
     if (/Failed to load resource|ERR_FILE_NOT_FOUND|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|net::ERR_/.test(m)) report.warns.push({ code: 'RES', msg: '有资源加载失败：' + m.replace(/^浏览器错误：/, '').replace(/（?file:\/\/\S*）?/g, '').trim() + '。托管原型请检查原文件引用的图片/字体是否存在' });
@@ -399,14 +412,6 @@ export async function build(input, opts = {}) {
     jsErrors = page.errors.slice();
     netReqs = page.requests.slice();
     summarize();
-    /* 总流程图：在检查页里渲染成 SVG，内嵌进交付文件；渲染失败（多半是手写的 product.flowMap 语法错）阻止交付 */
-    if (hasFlowMap) {
-      const fm = await page.evaluate('(function () { var fm = W.doc.flowMap(); if (!fm) return null; return W.md.svg(fm.code, "prd-flowmap").then(function (svg) { return { code: fm.code, svg: svg, custom: !!fm.custom }; }, function (e) { return { code: fm.code, error: String(e && e.message || e), custom: !!fm.custom }; }); })()');
-      if (fm && fm.error) report.errors.push({ code: 'FLOW', msg: '总流程图渲染失败：' + fm.error.split('\n')[0].slice(0, 200) + (fm.custom ? '。请检查 product.flowMap 的 Mermaid 写法' : '') });
-      /* 圆角、胶囊形状的路径带十几位小数，保留 2 位小数，画面不变，体积小很多 */
-      else if (fm) preSvg = { [fm.code]: fm.svg.replace(/(\d+\.\d{2})\d+/g, '$1') };
-      report.ok = report.errors.length === 0;
-    }
     /* 最终报告（含“需联网”等）同步回页面，导出内容与交付 HTML 用同一份 */
     await page.evaluate('W.audit = ' + escJson(report) + '; 1');
     if (opts.md) markdown = await page.evaluate('W.doc.markdown({ html: false })');
@@ -421,7 +426,9 @@ export async function build(input, opts = {}) {
        走查时页面抛出的脚本错误照常算 JS 错误 */
     if (report.errors.length === 0 && Array.isArray(cfg.flows) && cfg.flows.length) {
       const before = page.errors.length;
-      const w = await walkFlows(page);
+      /* --scope-baseline 的第二次构建：流程和页面没变，复用第一次的走查结果，不再点一遍 */
+      const w = opts.reuseWalk || await walkFlows(page);
+      walkRes = w;
       w.errors.forEach((e) => report.errors.push(e));
       w.warns.forEach((e) => report.warns.push(e));
       page.errors.slice(before).forEach((m) => addJsErr('按核心流程走查时：' + m));
@@ -435,14 +442,14 @@ export async function build(input, opts = {}) {
     await browser.close();
     try { fs.rmSync(offlineDir, { recursive: true, force: true }); } catch (e) {}
   }
-  const html = assemble(report, { mermaid: needMermaid, pre: preSvg });
+  const html = assemble(report, { mermaid: needMermaid });
   const single = auditSingleFile(html);
   single.forEach((m) => report.errors.push({ code: 'SINGLE_FILE', msg: '交付文件引用了外部或相对资源：' + m }));
   report.ok = report.errors.length === 0;
 
   if (!report.ok) {
     const failed = path.join(tmpDir, base + '.failed.html');
-    fs.writeFileSync(failed, assemble(report, { mermaid: needMermaid || hasFlowMap, pre: preSvg }));
+    fs.writeFileSync(failed, assemble(report, { mermaid: needMermaid }));
     return { ok: false, report, failed, release, name: cfg.name, outFile, legacyTheme };
   }
   /* --scope-baseline：检查通过后用当前清单覆盖基线，再完整构建一次，让交付文件和需求文档都按新基线生成。
@@ -453,7 +460,7 @@ export async function build(input, opts = {}) {
     const baseline = writeScopeBaseline(prd, report.inventory, release, opts.confirmedAt);
     const restore = () => { if (prev == null) fs.rmSync(scopeFile, { force: true }); else fs.writeFileSync(scopeFile, prev); };
     let again;
-    try { again = await build(input, { ...opts, scopeBaseline: false, confirmedAt: undefined }); } catch (e) { restore(); throw e; }
+    try { again = await build(input, { ...opts, scopeBaseline: false, confirmedAt: undefined, reuseWalk: walkRes }); } catch (e) { restore(); throw e; }
     if (!again.ok) {
       restore();
       return again;
@@ -558,6 +565,20 @@ async function writeExportPack(project, cfg, release, outFile, outName, sheets, 
   return { dir, csv, shots };
 }
 
+/* --quiet：只输出错误和一行汇总（修复循环里反复构建时用） */
+function printQuiet(r) {
+  const s = r.report.stats;
+  const head = r.name + ' ' + r.release + '：页面 ' + s.pages + ' · 状态 ' + s.states + ' · 功能点 ' + s.fns + ' · 提醒 ' + r.report.warns.length;
+  if (r.ok) { console.log('✓ ' + head + ' · 已生成 ' + r.file + (r.mdFile ? ' 和 ' + path.basename(r.mdFile) : '')); return; }
+  const byCode = {};
+  r.report.errors.forEach((e) => { (byCode[e.code] = byCode[e.code] || []).push(e); });
+  Object.keys(byCode).forEach((code) => {
+    console.log('[' + code + '] ' + (HINTS[code] || ''));
+    byCode[code].slice(0, 40).forEach((e) => console.log('  - ' + e.msg));
+    if (byCode[code].length > 40) console.log('  …另有 ' + (byCode[code].length - 40) + ' 条');
+  });
+  console.log('✗ ' + head + ' · 错误 ' + r.report.errors.length + ' 个，交付文件未更新；排查用文件：' + r.failed);
+}
 function printReport(r) {
   const s = r.report.stats;
   const cov = s.interactive ? Math.round((s.covered / s.interactive) * 100) + '%' : '—';
@@ -618,6 +639,7 @@ const USAGE = `用法：node scripts/build.mjs <项目目录> [选项]
   --out 文件  指定交付文件名（默认 <产品名>-原型需求.html）
   product.js 写 stage: 'prototype' 时为原型阶段：默认输出 <产品名>-原型.html，不支持 --md
   --json      以 JSON 输出检查结果
+  --quiet     只输出错误和一行汇总（修复循环里用；最后一次不加，看完整提醒）
   --csv       检查通过后，在交付文件旁写三份 CSV：功能点、字段、验收条件（UTF-8 带 BOM，Excel 可直接打开）。原型阶段也可用
   --export-pack  检查通过后，导出研发包到 export/<产品名>-研发包-<版本>/：三份 CSV、每页截图 pages/*.png、清单.md（默认不导出）
   --draft     只组装、不检查，输出到 .prd-build/（仅供排查画面，不可交付）
@@ -636,6 +658,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   build(o._[0], o).then((r) => {
     if (r.draft) { console.log('草稿（未检查，不可交付）：' + r.file); return; }
     if (o.json) console.log(JSON.stringify({ ok: r.ok, file: r.file || null, failed: r.failed || null, errors: r.report.errors, warns: r.report.warns, stats: r.report.stats, ...(r.report.stage ? { stage: r.report.stage } : {}), csv: r.csvFiles || null, pack: r.pack ? r.pack.dir : null }, null, 1));
+    else if (o.quiet) printQuiet(r);
     else printReport(r);
     process.exit(r.ok ? 0 : 1);
   }).catch((e) => { console.error('✗ 构建失败：' + (e && e.stack || e)); process.exit(2); });

@@ -128,6 +128,22 @@ ends.forEach((e) => {
   fs.writeFileSync(f, fill(read(tpl), { pid: e.pid, end: e.id, tabs: e.first ? '' : ', tabs: W.ui.' + e.id + 'Tabs' }));
   created.push(f);
 });
+/* 预写范围基线 prd/scope.json：脚手架已有的页面、默认状态和公共导航先列进去，Agent 只需按确认的范围清单补全，
+   不会漏掉 kit.js 里的公共导航（漏写会让每次构建都冒出 SCOPE_ADDED）。补全前，页面里多出来的内容会被当作“确认后新增” */
+if (fs.existsSync(path.join(prd, 'scope.json'))) {
+  console.log('保留已有的 prd/scope.json（范围基线是用户确认过的，--force 也不覆盖）');
+} else {
+  const scope = {
+    _说明: '范围基线（JSON 不能写注释，这里用字段说明）：把用户确认的页面、状态、功能点按下面的写法补全。pages 写 页面ID；states 写 页面ID/状态ID；fns 写 页面ID/功能点ID，公共导航写 公共/组ID/功能点ID（已预写）。确认范围后才改；构建只读 release、confirmedAt、pages、states、fns',
+    release: 'V1.0',
+    confirmedAt: date,
+    pages: ends.map((e) => e.pid),
+    states: ends.map((e) => e.pid + '/default'),
+    fns: o.host ? [] : ends.map((e) => '公共/' + e.id + '-shell/' + e.id + (e.device === 'pc' ? '-nav' : '-tab'))
+  };
+  fs.writeFileSync(path.join(prd, 'scope.json'), JSON.stringify(scope, null, 2) + '\n');
+  created.push(path.join(prd, 'scope.json'));
+}
 const gi = path.join(project, '.gitignore');
 if (!fs.existsSync(gi)) fs.writeFileSync(gi, '.prd-build/\n');
 else if (!/\.prd-build/.test(fs.readFileSync(gi, 'utf8'))) fs.appendFileSync(gi, '\n.prd-build/\n');
@@ -137,5 +153,5 @@ created.forEach((f) => console.log('  ' + path.relative(project, f)));
 if (o.hifi) console.log('高保真：prd/theme.css 是骨架，按 references/hifi.md 定好视觉方向后填写（PC 端 1440×900）');
 console.log('\n下一步：');
 if (o.host) console.log('  1. node scripts/probe-host.mjs "' + path.resolve(o.host) + '" 查看原型结构');
-console.log('  ' + (o.host ? '2' : '1') + '. 填写 prd/product.js；pages/ 下的 *-page.js 是模板：改名为“编号-名称.js”后填写，其余页面照它新建（页面 ID 不能重复）');
+console.log('  ' + (o.host ? '2' : '1') + '. 填写 prd/product.js；pages/ 下的 *-page.js 是模板：改名为“编号-名称.js”后填写，其余页面照它新建（页面 ID 不能重复）；prd/scope.json 已预写脚手架页面和公共导航，按确认的范围清单补全页面、状态、功能点');
 console.log('  ' + (o.host ? '3' : '2') + '. node scripts/build.mjs "' + project + '"');

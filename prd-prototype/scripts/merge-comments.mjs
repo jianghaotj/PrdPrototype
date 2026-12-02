@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { natural, walkJs } from './lib/files.mjs';
 
 const USAGE = `用法：node scripts/merge-comments.mjs <意见1.json> [意见2.json ...] [-o 输出.md] [--prd <项目目录>]
   -o 输出文件（省略时输出到标准输出）
@@ -72,17 +73,6 @@ if (byVer.has(UNKNOWN) && cur !== UNKNOWN) vers.push(UNKNOWN);
 if (byVer.has(cur)) vers.unshift(cur);
 
 /* --prd：按 build.mjs 同样顺序读源文件，失败不影响合并，只用 target 作标题 */
-function walkJs(dir) {
-  if (!fs.existsSync(dir)) return [];
-  const out = [];
-  for (const name of fs.readdirSync(dir).sort()) {
-    const f = path.join(dir, name);
-    const st = fs.statSync(f);
-    if (st.isDirectory()) out.push(...walkJs(f));
-    else if (/\.js$/i.test(name)) out.push(f);
-  }
-  return out;
-}
 function loadNames(dir) {
   const prd = fs.existsSync(path.join(dir, 'prd', 'product.js')) ? path.join(dir, 'prd') : dir;
   const pages = {}, shared = [];
@@ -99,7 +89,7 @@ function loadNames(dir) {
   /* 顺序与 build.mjs 一致：product → kit → prd/ 根目录其他 JS → pages/** */
   const files = [path.join(prd, 'product.js')];
   if (fs.existsSync(path.join(prd, 'kit.js'))) files.push(path.join(prd, 'kit.js'));
-  const rootJs = fs.readdirSync(prd).filter((n) => /\.js$/i.test(n) && n !== 'product.js' && n !== 'kit.js').sort().map((n) => path.join(prd, n));
+  const rootJs = fs.readdirSync(prd).filter((n) => /\.js$/i.test(n) && n !== 'product.js' && n !== 'kit.js').sort(natural).map((n) => path.join(prd, n));
   files.push(...rootJs, ...walkJs(path.join(prd, 'pages')));
   const sandbox = { window: { W }, W, h: hp, console: { log: noop, warn: noop, error: noop }, Date, JSON, Math };
   vm.createContext(sandbox);

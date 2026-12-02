@@ -48,6 +48,7 @@
 
 ## 写法约束
 
+- 覆盖机制：在 `prd/theme.css` 覆盖 `.ab` 上的设计变量（`--ink --acc --line --fill --r --font` 等），构建时它排在 `wire.css` 后面内联进交付文件；需要时重写组件类（`.btn .card .tbl .inp .tag` 等）；组件不够用时在 `prd/` 根目录新建 JS（如 `theme-kit.js`）覆盖或新增 `h.xxx`，页面统一调用。
 - 选择器都以 `.ab` 开头，只改画板，不改评审外壳（目录、需求面板、顶栏）。只给 PC 画板用 `.ab[data-device="pc"]`，只给手机画板用 `.ab[data-device="mobile"]`。
 - 页面代码不写色值。需要新的样式就在 `theme.css` 里加语义类名（如样例的 `.lst-h`、`.lst-r`），页面只写类名。内联样式只用于宽度、字号和字距这类布局细节。
 - 组件扩展写在 `prd/theme-kit.js`（任意 `prd/` 根目录下的 `.js` 都会在 `kit.js` 之后、`pages/` 之前加载）。只改 PC 端时用 `W.device === 'pc'` 判断，手机端调用原实现，参考样例。

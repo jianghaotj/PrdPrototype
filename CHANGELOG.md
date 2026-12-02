@@ -1,5 +1,84 @@
 # 更新记录
 
+## 1.5.0 · 2026-12-03
+
+按已确认的 1.5.0 优化方案：移除自动总流程图，新增“下载图片”，去冗余提速，补一批稳定性修复。
+
+### 移除：核心流程总流程图
+
+- 移除 1.3.0 的自动总流程图：运行时的 `D.flowMap`、`mq`、`FM_COLORS`，查看器里的总流程图、放大层（`mmdOpen` / `mmdClose`）及样式，`md.js` 的预渲染缓存（`preRendered`、`W.md.svg`），构建期的 `hasFlowMap`、`preSvg`、`prd-mermaid`。
+- 保留：`flows.mjs` 走查、`see`、`FLOW_SEE`、`FLOW_WALK`、`SEE_MISSING`、`snap.mjs --flows`、流程演示页、底部流程条、需求文档“核心流程”步骤表和流程列表、①② 编号，以及需求文字里手写的 ` ```mermaid ` 现场渲染（`htmlLabels: false`、`handDrawnSeed: 1` 不变）。
+- 有核心流程、没有手写 Mermaid 的项目，检查页和草稿也不再内嵌 Mermaid 库（以前因总流程图要渲染而内嵌）。
+- `flowMap`、步骤 `branch` 不再校验，也不再属于已知字段：旧项目里还写着它们时给 `UNKNOWN_KEY` 提醒，不阻止交付，删掉即可。
+
+### 新增：下载图片
+
+- 新增运行时 `assets/runtime/shot.js`（排在 `viewer.js` 之前），暴露 `W.shot.png()`、`W.shot.download()`、`W.shot.fileName()`。页面画板下方说明行有“下载图片”按钮；需求文档页和流程索引页没有。
+- 导出当前选定页面状态、数据场景、角色下的 `#scr` 内部画面，不含设备外框；2 倍像素、白底；任何一边超过 16384 像素时自动降倍率。
+- 做法：克隆画板 DOM，内联页面 `<style>`，放进 SVG 的 `<foreignObject>`，用 `data:image/svg+xml` 加载（不用 Blob 地址，避免污染 Canvas），再画到 Canvas，`toBlob('image/png')`。序列化用 `XMLSerializer`，并剔除 XML 非法控制字符和孤立代理项。
+- 同步 `input` / `textarea` / `select` 的当前值和选中态，还原滚动容器的偏移，`<canvas>` 转图片（失败跳过并提示），清掉 `.fbox` 和 `.ab.flash`，保留热区描边类；圆点开关关闭时移除 `#dots`，开着时清掉圆点的内联缩放。
+- 托管模式尽力支持：同源时读取 `contentDocument` 和 `styleSheets`，跨域样式表跳过并提示；读不到时提示改用 `snap.mjs <原型.html> --view`。
+- 进度写在按钮文字上（“生成中…”“已保存”），不用 `toast()`，避免提示被截进图里。
+- 文件名：`<产品名>-<页面ID>-<页面标题>-<状态名>[-<数据场景>][-<角色>]-<版本>.png`，非法文件名字符换成 `_`。
+
+### 去冗余与提速
+
+- `build.mjs --quiet`：只输出错误和一行汇总，`SKILL.md` 修复循环里推荐使用。
+- `--scope-baseline` 的第二次构建复用第一次的流程走查结果，不再把每条流程点两遍。
+- `new.mjs` 预写 `prd/scope.json`：每端首页、默认状态和 `kit.js` 里的公共导航，不再因漏写公共导航反复出现 `SCOPE_ADDED`；托管模式不含公共导航。
+- 文档去重：高保真的覆盖机制只在 `references/hifi.md`，`components.md` 指向它；`SKILL.md` 写明参考样例时只读 `examples/<项目>/prd/` 下的源文件，`--flows` 必跑但逐张看图收窄到带 `!` / `✗` 的步骤、跨页步骤和每条流程首尾，修复循环优先按命令行提示改。
+- `hints.mjs` 补 `ROLE_ID`、`FIELD_REQ` 两条提示。
+
+### 稳定性与体验
+
+- 浏览器探测：除常见安装位置外，增加 `PATH`、`PLAYWRIGHT_BROWSERS_PATH`、`~/.cache/ms-playwright`、Puppeteer 缓存目录；root 用户自动加 `--no-sandbox`；浏览器启动失败时清理临时用户目录。
+- `TEXT` 检查：`TODO` / `TBD` 只认大写独立词；`XXXX` 只认大写、且前后不紧邻字母数字（不再误报“Todo 清单”“138xxxx1234”）。
+- 流程 `tip` 取按钮名时，“重点”“时间点”“有点”等词里的“点”不再当成点击动作；“点击”“需要点“…””照常识别。
+- 托管原型内联原带 `defer` 的本地脚本时，去掉 `defer`，按原顺序挪到 `</body>` 之前执行，避免 DOM 未就绪时提前运行（做法见“审查修复”）。
+- 演示数据缓存附带 `demo` 默认值的结构签名（键名和值类型），签名不一致时丢弃旧缓存，不再因旧结构渲染报错。
+- `auditSingleFile` 增加检查不带 `url()` 的本地 `@import "x.css"`；`readProduct` 沙箱补 `h`；`probe-host.mjs` 复用 `W.host.INTERACTIVE`。
+- `snap.mjs` 只清理上次运行登记的截图（输出目录里的 `.snap-manifest.json`），不再按文件名匹配删文件；“没有要截的视图”不再在 `try` 里直接 `process.exit`，统一走收尾。`build.mjs` 在 `launch()` 失败时清理离线检查的临时目录。
+- 查看器地址里有不合法的 `%` 编码时不再抛错。
+- 外链的 `target="_blank"` 统一收拢到 `md.js` 的 DOMPurify 钩子。
+- `audit.js` 对页面、状态、功能点、流程 ID，以及公共组件 ID 和公共组件的功能点 ID 里的 `|`、`/` 给 `ID_CHAR` 提醒（不阻止交付）。
+
+### 安全与代码质量
+
+- DOMPurify 3.2.7 升到 3.5.0：取自 npm 包 `dompurify@3.5.0` 的 `dist/purify.min.js`，tarball 的 sha512 与 npm registry 的 integrity 一致（见 `THIRD_PARTY_NOTICES.md`）。
+- `md.js` 的 DOMPurify 钩子限制需求文字里的 `id` 只放行 `d-` 前缀，防止抢占 `#right` 等外壳节点；Mermaid 生成的 SVG 自带 id 不受限。
+- 收拢重复代码：`stOf`、`topLayer` 提到 `core.js`（`W.stOf`、`W.topLayer`），`walkJs`、`natural` 提到 `scripts/lib/files.mjs`，`build.mjs` 与 `merge-comments.mjs` 共用。
+- `<meta name="generator">` 带技能版本：`prd-prototype 1.5.0`。
+- README 修正 iframe `sandbox` 的表述：它防的是原型把整个评审页跳走，不是安全隔离（同时开了脚本和同源权限，只托管可信原型）。
+
+### 兼容影响
+
+- 升级后首次打开旧原型，浏览器里缓存的演示数据会重置一次（旧缓存没有 `demo` 结构签名，视为不一致而丢弃）；评审意见和查看器偏好不受影响。
+- 旧项目里还写着 `flowMap`、步骤 `branch` 时，构建给 `UNKNOWN_KEY` 提醒，不再画总流程图；删掉这两个字段即可。
+- 1.5.0 之前构建的交付 HTML 没有 `W.stOf`、`W.topLayer`，`snap.mjs --flows` 对它们仍能走查（脚本内置回退）。
+- `snap.mjs` 升级后第一次运行时，输出目录里旧版遗留的截图不会被自动清掉，命令行会提醒清单外的 `.png`。
+- `new.mjs --force` 不再覆盖已有的 `prd/scope.json`。
+
+### 审查修复
+
+- 托管原型内联带 `defer` 的本地脚本：改为去掉 `defer`、按原顺序挪到 `</body>` 之前执行。早先版本包 `DOMContentLoaded` 的做法会让脚本里自己写的 `document.addEventListener('DOMContentLoaded', …)` 永不触发；`defer` 只在去掉 `src` 之后的属性里检测，`src="js/defer-utils.js"` 不再误判。
+- `ID_CHAR` 也检查流程 ID、公共组件 ID 和公共组件的功能点 ID。
+- `flows.mjs` 对 `W.stOf`、`W.topLayer` 内置回退，兼容 1.4.0 构建的旧 HTML。
+- `shot.js`：`SecurityError`（如 Safari 画布被判定为跨域）给出明确提示并附 `snap.mjs --view` 做法；托管模式下任何导出失败都附同样提示；`<canvas>` 换图片放在值、选中态、滚动偏移同步之后，不让后备子节点错位；托管导出时把 iframe 根元素的计算字号写进克隆，保证 `rem` 一致。
+- `browser.mjs`：Windows 的 `PATH` 候选只认 `.exe`；`chromium-*`、Puppeteer 的版本目录按版本号数字倒排，不用字典序。
+- `snap.mjs`：输出目录里有不在 `.snap-manifest.json` 中的 `.png` 时打印提醒（不删除）。
+- `@import"x.css"`（无空格）也会被内联和检查。
+- `viewer.css`：“下载图片”按钮的 `font:11.5px/1 inherit` 是无效简写，改为分别写字号、行高、字体。
+
+### 测试
+
+- 第 19 节改写为“1.5.0 手写 Mermaid 现场渲染”：Markdown 和交付 HTML 反向断言不含“总流程图”、`prd-mermaid`、放大层代码；有流程无手写 Mermaid 的交付文件和草稿不内嵌 Mermaid；手写 Mermaid 现场渲染且方框里有字、点击不再放大；写了 `flowMap` / `branch` 的旧项目仍可构建，只给 `UNKNOWN_KEY` 提醒。
+- 新增第 21 节“下载图片”（21 项）：`W.shot.png()` 返回有效、非单色、不透明的 PNG；尺寸为屏幕内容的 2 倍；切换圆点开关、改输入框的值，结果都会变；文件名格式（含数据场景、角色、非法字符）；点按钮显示“生成中…”并触发下载；文档页和流程索引页没有按钮；超大画面降倍率；托管模式导出、圆点开关、读不到 iframe 时的提示。
+- 新增第 22 节“稳定性与其他项”（约 35 项）：浏览器探测与 `--no-sandbox`、`TEXT` 误报用例、`ID_CHAR`、`tip` 按钮名提取、`demo` 结构签名、外链与 `id` 钩子、坏 `%` 编码、`defer` 脚本、本地 `@import`、`readProduct` 的 `h`、`probe-host` 复用选择器、浏览器启动失败不泄漏临时目录、`--quiet`、`--scope-baseline` 复用走查、`new.mjs` 预写 `scope.json`、`snap.mjs` 无视图时的退出码。
+- 第 20 节“只清上次登记的截图”一条改为按 `.snap-manifest.json` 清理，并断言用户自己放的文件保留。
+- 审查修复新增的断言：`defer` 脚本顺序、`DOMContentLoaded` 照常触发、`defer-utils.js` 不误判；`ID_CHAR` 的流程 / 公共组件范围；`@import` 无空格；`--force` 保留 `scope.json`；`chromium-*` 数字倒排；`snap.mjs` 清单外 `.png` 提醒；托管导出失败提示和 `rem` 字号；按钮 CSS 简写。
+- 回归测试共 **451** 项（1.4.0 为 392 项），全部通过。
+- 样例 `examples/leave-approval`、`examples/course-mgmt` 用 `build.mjs --md` 重建（均不再内嵌 Mermaid，约 420 KB），两个样例的 `snap.mjs --flows` 全部步骤 ✓；`docs/images/` 里 6 张样例截图（课程管理 3 张、请假审批 3 张）重新生成，画板下方带“下载图片”按钮，徽标为当前构建结果。`prototype-stage-meeting-*.png` 两张来自仓库外的会议室演示项目，未重拍。
+
 ## 1.4.0 · 2026-11-11
 
 按 shaoliu 原话：「技能加跨页状态检查，构建时按核心流程自动走一遍」「把按流程自动点击截图的脚本收进技能，交付前必跑」。起因是 i雅思 r4 三轮复核共 8 项必改，每轮构建都是 0 错误，全靠无头 Chrome 照流程点出来（`r4-skill-compliance.md`）。

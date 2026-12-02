@@ -73,7 +73,7 @@ const PROBE = function (opts) {
     }
     return { sel: b, text: txt(el).slice(0, 12), count: count(b) };
   }
-  var INTER = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[onclick],[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[tabindex]:not([tabindex="-1"])';
+  var INTER = opts.inter;   /* 与构建、检查共用 W.host.INTERACTIVE，探测到的元素和之后需要登记的元素一致 */
   var set = Array.prototype.slice.call(doc.querySelectorAll(INTER));
   Array.prototype.forEach.call(doc.body.getElementsByTagName('*'), function (el) {
     if (set.indexOf(el) >= 0) return;
@@ -147,7 +147,9 @@ try {
   try {
     await page.evaluate('W.host.enter(document.getElementById("f"), ' + cfg + ', { enter: ' + JSON.stringify(o.steps) + ' }, null, null, { shim: true }).then(function () { return 1; })', 60000);
   } catch (e) { stepErr = e.message; }
-  res = await page.evaluate('(function(){ var w = document.getElementById("f").contentWindow; return new w.Function("opts", "return (" + ' + JSON.stringify(PROBE.toString()) + ' + ")(opts)")(' + JSON.stringify({ all: !!o.all }) + '); })()');
+  /* 可交互元素的选择器取自外层页面的 W.host.INTERACTIVE，作为参数传进原型窗口 */
+  const probeArgs = JSON.stringify({ all: !!o.all });
+  res = await page.evaluate('(function(){ var w = document.getElementById("f").contentWindow; var a = ' + probeArgs + '; a.inter = W.host.INTERACTIVE; return new w.Function("opts", "return (" + ' + JSON.stringify(PROBE.toString()) + ' + ")(opts)")(a); })()');
   if (o.shot) await page.screenshot(o.shot);
   errors = page.errors.slice();
 } finally {

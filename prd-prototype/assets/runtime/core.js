@@ -40,6 +40,21 @@
     s.fns = s.fns || [];
     W.sharedGroups.push(s);
   };
+  /* 页面状态：给定状态不存在时取页面的第一个状态（viewer、走查脚本共用） */
+  W.stOf = function (id, st) {
+    var p = W.pages[id];
+    if (!p) return st || '';
+    if (st && p.states.some(function (s) { return s.id === st; })) return st;
+    return p.states[0] ? p.states[0].id : '';
+  };
+  /* 画面里最上层的弹层（抽屉、半屏、对话框、气泡、警告依次叠高）；没有弹层时返回 null */
+  var LAYER_ORDER = ['drawer', 'sheet', 'modal', 'popover', 'alert'];
+  W.topLayer = function (root) {
+    var ls = Array.prototype.slice.call(root.querySelectorAll('[data-layer]'));
+    if (!ls.length) return null;
+    ls.sort(function (a, b) { return LAYER_ORDER.indexOf(a.getAttribute('data-layer')) - LAYER_ORDER.indexOf(b.getAttribute('data-layer')); });
+    return ls[ls.length - 1];
+  };
   W.end = function (id) { return (W.P.ends || []).find(function (e) { return e.id === id; }); };
   W.sharedFns = function (end) {
     var out = [];
@@ -60,15 +75,26 @@
   var KEY;
   function clone(o) { return JSON.parse(JSON.stringify(o || {})); }
   function def() { return clone((W.P && W.P.demo) || {}); }
+  /* demo 默认值的结构签名（键名与值类型）：改了 product.demo 的结构后，浏览器里旧的缓存数据和新页面对不上，渲染会报错，
+     所以签名不一致时丢弃旧缓存。签名单独存在 KEY + ':sig'，缓存本身的格式不变 */
+  function shape(v) {
+    if (Array.isArray(v)) return 'array';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(function (k) { return k + ':' + shape(v[k]); }).join(',') + '}';
+    return v === null ? 'null' : typeof v;
+  }
+  function sig() { return shape((W.P && W.P.demo) || {}); }
   function initStore() {
     KEY = 'prd-proto:' + (W.P.id || W.P.name || 'demo');
     W.store = def();
     try {
       var s = JSON.parse(localStorage.getItem(KEY));
-      if (s && typeof s === 'object') W.store = Object.assign(def(), s);
+      if (s && typeof s === 'object') {
+        if (localStorage.getItem(KEY + ':sig') === sig()) W.store = Object.assign(def(), s);
+        else { localStorage.removeItem(KEY); localStorage.removeItem(KEY + ':sig'); }
+      }
     } catch (e) {}
   }
-  W.save = function () { if (W._noSave) return; try { localStorage.setItem(KEY, JSON.stringify(W.store)); } catch (e) {} };
+  W.save = function () { if (W._noSave) return; try { localStorage.setItem(KEY, JSON.stringify(W.store)); localStorage.setItem(KEY + ':sig', sig()); } catch (e) {} };
   W.reset = function () { W.store = def(); W.save(); };
   W.presets = function () { return (W.P.scenarios && W.P.scenarios.presets) || []; };
   function setPath(o, k, v) {

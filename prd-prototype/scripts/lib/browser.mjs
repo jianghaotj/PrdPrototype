@@ -23,14 +23,52 @@ const CANDIDATES = {
   linux: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge', '/snap/bin/chromium']
 };
 
+/* 在 PATH 和 Playwright / Puppeteer 缓存目录里找浏览器（Linux、macOS、Windows 通用） */
+function discover() {
+  const out = [];
+  /* Windows 上 PATH 里的 .cmd / .bat 是包装脚本，不能直接当浏览器进程启动，只认 .exe；其他系统按原名 */
+  const exts = process.platform === 'win32' ? ['.exe'] : [''];
+  const names = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'chrome', 'msedge'];
+  (process.env.PATH || '').split(path.delimiter).filter(Boolean).forEach((d) => names.forEach((n) => exts.forEach((x) => out.push(path.join(d, n + x)))));
+  const home = os.homedir();
+  const roots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.PLAYWRIGHT_BROWSERS_PATH !== '0' ? process.env.PLAYWRIGHT_BROWSERS_PATH : '',
+    path.join(home, '.cache', 'ms-playwright'),
+    path.join(home, 'Library', 'Caches', 'ms-playwright'),
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ms-playwright') : ''
+  ].filter(Boolean);
+  const sub = process.platform === 'win32' ? ['chrome-win\\chrome.exe', 'chrome-win64\\chrome.exe']
+    : process.platform === 'darwin' ? ['chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium']
+      : ['chrome-linux64/chrome', 'chrome-linux/chrome'];
+  roots.forEach((r) => {
+    let dirs = [];
+    /* 按版本号数字倒排（chromium-1200 排在 chromium-999 前面），不能用字典序 */
+    const rev = (n) => +(/^chromium-(\d+)/.exec(n) || [0, 0])[1];
+    try { dirs = fs.readdirSync(r).filter((n) => /^chromium-\d+/.test(n)).sort((a, b) => rev(b) - rev(a)); } catch (e) { return; }
+    dirs.forEach((d) => sub.forEach((s) => out.push(path.join(r, d, s))));
+  });
+  /* Puppeteer 缓存：~/.cache/puppeteer/chrome/<平台>-<版本>/chrome-<平台>/chrome */
+  const pup = process.env.PUPPETEER_CACHE_DIR || path.join(home, '.cache', 'puppeteer');
+  try {
+    const ver = (n) => (/(\d+(?:\.\d+)*)$/.exec(n) || [0, '0'])[1].split('.').map(Number);
+    const cmp = (a, b) => { const x = ver(a), y = ver(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (y[i] || 0) - (x[i] || 0); if (d) return d; } return 0; };
+    fs.readdirSync(path.join(pup, 'chrome')).sort(cmp).forEach((v) => {
+      const base = path.join(pup, 'chrome', v);
+      let inner = [];
+      try { inner = fs.readdirSync(base); } catch (e) {}
+      inner.forEach((d) => ['chrome', 'chrome.exe', 'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'].forEach((x) => out.push(path.join(base, d, x))));
+    });
+  } catch (e) {}
+  return out;
+}
 export function findBrowser() {
   if (process.env.CHROME_PATH) {
     if (fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
     throw new Error('CHROME_PATH 指向的文件不存在：' + process.env.CHROME_PATH);
   }
-  const list = CANDIDATES[process.platform] || CANDIDATES.linux;
-  const hit = list.find((p) => p && fs.existsSync(p));
-  if (!hit) throw new Error('没有找到 Chrome、Edge 或 Chromium。请安装其中之一，或用环境变量 CHROME_PATH 指定浏览器可执行文件。');
+  const list = (CANDIDATES[process.platform] || CANDIDATES.linux).concat(discover());
+  const hit = list.find((p) => p && fs.existsSync(p) && fs.statSync(p).isFile());
+  if (!hit) throw new Error('没有找到 Chrome、Edge 或 Chromium（已查常见安装位置、PATH 和 Playwright / Puppeteer 缓存目录）。请安装其中之一，或用环境变量 CHROME_PATH 指定浏览器可执行文件。');
   return hit;
 }
 
@@ -50,6 +88,8 @@ export async function launch() {
     '--disable-background-networking', '--disable-sync', '--hide-scrollbars', '--mute-audio',
     '--disable-features=Translate,MediaRouter', 'about:blank'
   ];
+  /* root 用户（常见于容器）下 Chrome 沙箱无法启动，需要 --no-sandbox */
+  if (typeof process.getuid === 'function' && process.getuid() === 0) args.unshift('--no-sandbox');
   const proc = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   let stderr = '';
   proc.stderr.on('data', (d) => { stderr += d; if (stderr.length > 20000) stderr = stderr.slice(-20000); });
@@ -95,6 +135,7 @@ export async function launch() {
     await withTimeout(send('Browser.getVersion'), 20000, '浏览器启动超时');
   } catch (e) {
     try { proc.kill('SIGKILL'); } catch (x) {}
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (x) {}
     throw new Error('浏览器启动失败：' + exe + '\n' + e.message + '\n' + stderr.slice(-1500));
   }
 
