@@ -60,8 +60,8 @@
   /* 业务里的专有复合词，含“正确、有效、正常、合理”但不是模糊说法 */
   var VAGUE_SAFE = /正确答案|正确率|正确数|正确题|正确选项|有效期|有效时长|有效时间|有效天数|有效证件|有效身份|有效账号|有效订单|有效记录|有效作答|有效分|正常状态|正常营业|正常价|合理性校验/g;
   var LITERAL = /“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|‘[^’]*’|《[^》]*》|`[^`]*`/g;
-  var ANCHOR_QUOTE = /“[^”]+”|"[^"]+"|「[^」]+」|『[^』]+』|《[^》]+》|`[^`]+`/;
-  var ANCHOR_NUM = /\d|[一二两三四五六七八九十百千万]+\s*(?:个|天|秒|分钟|小时|次|条|位|项|页|级|行|字|倍)/;
+  var ANCHOR_QUOTE = /“[^”]+”|"[^"]+"|「[^」]+」|『[^』]+』|‘[^’]+’|《[^》]+》|`[^`]+`/;
+  var ANCHOR_NUM = /\d|(?:[二两三四五六七八九十百千万]|[一二两三四五六七八九十百千万]{2,})\s*(?:个|天|秒|分钟|小时|次|条|位|项|页|级|行|字|倍)/;
   var ANCHOR_CMP = /[≥≤><=]|大于|小于|不超过|不少于|至少|至多|不低于|不高于|以内|以上|以下|超过|不足/;
   var ANCHOR_ROUTE = /#\/[\w\/-]+|\b[A-Z]{1,3}\d{2,}\b|(?:^|\s)\/[a-z][\w\/-]+|https?:\/\//;
   var ANCHOR_STATE = /启用|禁用|不可点|置灰|勾选|选中|升序|倒序|降序|\btrue\b|\bfalse\b/i;
@@ -79,7 +79,7 @@
   }
   function enumsOf(opts) { return Array.isArray(opts) ? opts : typeof opts === 'string' ? opts.split(/[、,，/|]/).map(function (x) { return x.trim(); }) : []; }
   /* “进行态”词：长链路状态，需要有失败、中断、重试一类的出路 */
-  var PROGRESS = /(?:提交|上传|下载|加载|处理|支付|导入|导出|生成|同步|发送|执行|识别|转码|解析|排队|计算|校验|保存|创建|传输|批改|打包|转换)中|进行中/;
+  var PROGRESS = /(?:提交|上传|下载|加载|处理|支付|导入|导出|生成|同步|发送|执行|识别|转码|解析|排队|计算|校验|保存|创建|传输|批改|打包|转换)中(?![心文台间途])|进行中/;
   var RECOVER = /失败|超时|重试|取消|中断|断网|异常|恢复|回滚|撤销|终止|出错|错误|网络|重新/;
 
   W.runAudit = async function (opts) {
@@ -311,8 +311,9 @@
       if (f.preset) checkSet('preset=' + f.preset, '流程「' + f.name + '」');
     });
     /* 有核心流程、一条 see 都没写：跨页的结果构建拦不住，只提醒一次（复核 r5 Q5） */
-    if ((P.flows || []).length && !(P.flows || []).some(function (f) { return (f.steps || []).some(function (s) { return s.see != null; }); })) {
-      Wn('SEE_MISSING', '核心流程（' + P.flows.length + ' 条）一条 see 都没写：做完一页回到另一页的结果（进度、完成标记、按钮），构建只核对到了哪个状态，内容对不对拦不住，只能靠 snap.mjs --flows 的截图人工看。建议在这类步骤写 see，如提交后回到详情 see: \'待审批\'');
+    var actFlows = D.activeFlows();
+    if (actFlows.length && !actFlows.some(function (f) { return (f.steps || []).some(function (s) { return s.see != null; }); })) {
+      Wn('SEE_MISSING', '核心流程（' + actFlows.length + ' 条）一条 see 都没写：做完一页回到另一页的结果（进度、完成标记、按钮），构建只核对到了哪个状态，内容对不对拦不住，只能靠 snap.mjs --flows 的截图人工看。建议在这类步骤写 see，如提交后回到详情 see: \'待审批\'');
     }
 
     /* 澄清结论追溯：引用的澄清编号必须存在；clarify[].landed 写的落点必须存在 */
@@ -348,7 +349,8 @@
 
     /* 长链路进行态（提交中、上传中……）要有失败、中断、重试的出路：只看页面标题和状态名、出现条件，每页最多提醒一次 */
     if (!PROTO) {
-      var globalRecover = D.items(P.rules).concat(D.items(P.nfr)).some(function (r) { return RECOVER.test(String(r.text || '')); });
+      var recovers = function (list) { return D.items(list).some(function (r) { return !D.removed(r) && RECOVER.test(String(r.text || '')); }); };
+      var globalRecover = recovers(P.rules) || recovers(P.nfr);
       pageList.forEach(function (p) {
         if (D.removed(p)) return;
         var hit = null;
@@ -359,9 +361,9 @@
           else if (PROGRESS.test(String(st.when || ''))) hit = '状态「' + (st.label || st.id) + '」的出现条件';
         });
         if (!hit) return;
-        var local = (p.fns || []).filter(function (f) { return !D.removed(f); }).some(function (f) { return D.items(f.errors).concat(D.items(f.rules)).some(function (r) { return RECOVER.test(String(r.text || '')); }); });
-        if (local || D.items(p.rules).some(function (r) { return RECOVER.test(String(r.text || '')); }) || globalRecover) return;
-        Wn('STATE_EDGE_MISSING', p.id + ' ' + p.title + ' 的' + hit + '是进行中的状态，但本页功能点的 errors / rules、页面规则、全局规则里都没写失败、超时、中断或重试怎么处理。补一条异常恢复说明');
+        var local = (p.fns || []).filter(function (f) { return !D.removed(f); }).some(function (f) { return recovers(f.errors) || recovers(f.rules); });
+        if (local || recovers(p.rules) || globalRecover) return;
+        Wn('STATE_EDGE_MISSING', p.id + ' ' + p.title + ' 的' + hit + '是进行中的状态，但本页功能点的 errors / rules、页面规则、全局规则或非功能要求里都没写失败、超时、中断或重试怎么处理。补一条异常恢复说明');
       });
     }
 
@@ -674,7 +676,7 @@
     pageList.forEach(function (p) {
       var e = W.end(p.end);
       if (W.host.isHosted(p)) return;
-      var inFlow = (P.flows || []).some(function (f) { return f.steps.some(function (s) { return s.p === p.id; }); });
+      var inFlow = D.activeFlows().some(function (f) { return (f.steps || []).some(function (s) { return s.p === p.id; }); });
       if (!(R.links[p.id] || []).length && !(e && e.home === p.id) && !inFlow && (W.order[p.end] || [])[0] !== p.id) Wn('UNREACHABLE', p.id + ' ' + p.title + ' 没有任何入口跳转到它（不在首页、流程中，也没有按钮链接过来）');
     });
     R.fnStates = seen;

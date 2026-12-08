@@ -547,7 +547,7 @@
       var st = D.status(x.f);
       var cls = 'fdot' + (st !== 'confirmed' ? ' st-' + st : '') + (c && (only || D.multiRelease()) ? ' v-' + (c.type === 'added' ? 'add' : 'mod') : '') + (ui.sel === x.f.id ? ' on' : '');
       var key = (x.shared ? 'S:' : '') + x.f.id;
-      html += '<span class="' + cls + '" data-fdot="' + h.esc(key) + '" style="left:' + px.toFixed(1) + 'px;top:' + py.toFixed(1) + 'px" title="' + h.esc(x.f.name) + '">' + (x.shared ? D.sharedNo(x.f) : D.fnNo(ui.cur.p, x.f)) + '</span>';
+      html += '<span class="' + cls + '" data-fdot="' + h.esc(key) + '" style="left:' + px.toFixed(1) + 'px;top:' + py.toFixed(1) + 'px" title="' + h.esc(x.f.name) + '">' + (x.shared ? D.sharedNo(x.f, ui.cur.p.end) : D.fnNo(ui.cur.p, x.f)) + '</span>';
     });
     /* 托管原型里“有但不纳入本次需求”的元素：虚线框出，每条规则最多标 3 处，避免评审误以为要做 */
     if (hosted && ui.cur) {
@@ -856,12 +856,13 @@
   }
 
   /* ---------- 右侧需求面板 ---------- */
+  /* shared：公共组件卡片传所在页面的端 ID（用于连续编号），本页功能点传 false */
   function cardHTML(f, p, states, shared) {
     var key = (shared ? 'S:' : '') + f.id;
     var st = D.status(f);
     var removed = D.removed(f);
     var visible = fnVisibleForRole(f, ui.role);
-    var n = shared ? D.sharedNo(f) : D.fnNo(p, f);
+    var n = shared ? D.sharedNo(f, shared) : D.fnNo(p, f);
     return '<div class="fc' + (removed ? ' removed fold' : !visible ? ' hidden-role' : '') + '" data-fid="' + h.esc(key) + '" data-fn="' + h.esc(f.id) + '" style="' + (!visible ? 'display:none' : '') + '"><div class="fc-h" data-fc="' + h.esc(key) + '"><span class="n' + (shared ? ' sh' : st !== 'confirmed' ? ' st-' + st : '') + '">' + n + '</span><b>' + h.esc(f.name) + '<span class="fid">' + h.esc(f.id) + '</span> ' + D.badgeHTML(f, D.multiRelease() ? D.cur() : '__none__') + (f.ui === false ? '<span class="bdg ui">无界面</span>' : '') + '</b>' + cmtBtnHTML(key) + '</div>' +
       '<div class="fc-b">' + D.fnBodyHTML(f, p, { states: states, ver: D.multiRelease() ? D.cur() : '__none__', showRemoved: chgOn() }) + '</div></div>';
   }
@@ -900,10 +901,12 @@
       }).join('') + '</div></div>';
     }
     if (!HOST.isHosted(p)) s += '<div class="np-sec"><h3>本页可跳转</h3><div class="lk" id="np-links"></div></div>';
-    var shared = W.sharedFns(p.end);
+    /* 公共组件卡片按编号顺序排（end: '*' 的在前，同 D.sharedList），已移除的排最后 */
+    var shOrder = D.sharedList(p.end);
+    var shared = W.sharedFns(p.end).sort(function (a, b) { var x = shOrder.indexOf(a.fn), y = shOrder.indexOf(b.fn); return (x < 0 ? 1e6 : x) - (y < 0 ? 1e6 : y); });
     if (shared.length) {
       s += '<div class="np-sec"><h3>公共组件<span class="r"><span class="mini-sw' + (pref('sharedDots') ? ' on' : '') + '" data-tool="sdots" title="在画板上显示公共组件的标注"><i></i>圆点</span></span></h3>' +
-        shared.filter(function (x) { return only || !D.removed(x.fn); }).map(function (x) { var c = cardHTML(x.fn, null, null, true); return only && D.fnChanged(x.fn) ? c : c.replace('class="fc', 'class="fc fold'); }).join('') + '</div>';
+        shared.filter(function (x) { return only || !D.removed(x.fn); }).map(function (x) { var c = cardHTML(x.fn, null, null, p.end); return only && D.fnChanged(x.fn) ? c : c.replace('class="fc', 'class="fc fold'); }).join('') + '</div>';
     }
     s += '<a class="tolink" href="#/doc/d-pg-' + h.esc(p.id) + '">在需求文档中查看本页 →</a></div>';
     $('#right').innerHTML = s;

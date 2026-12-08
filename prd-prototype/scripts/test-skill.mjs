@@ -2596,16 +2596,25 @@ console.log('\n23. 1.6.0 验收条件、流程走查分级、模糊词、澄清�
   ok(!v1.ok && errsOf(v1, 'AC_VAGUE').some((e) => /正常/.test(e.msg)), '23 ac.expect 只有“正常”：AC_VAGUE 阻断', JSON.stringify(v1.report.errors.slice(0, 2)));
   const v2 = await build(vagueDir('合理地提示用户'), {});
   ok(!v2.ok && errsOf(v2, 'AC_VAGUE').length === 1, '23 “合理地提示用户”（“提示”不算具体锚点）：AC_VAGUE 阻断', JSON.stringify(v2.report.errors.slice(0, 2)));
+  /* 每条都带一个模糊词（正常、合理、有效、友好……），且只留一种锚点：确认检测真的走到了该锚点分支，而不是因为根本没有模糊词 */
   for (const [txt, why] of [
-    ['正常提交后提示“申请已提交”', '引号文案'],
-    ['合理时长不超过 30 天', '数字加比较'],
-    ['提交按钮置灰，不可点击', '状态变化词'],
-    ['有效期内跳转到 M03', '业务专有词“有效期”剔除后无模糊词'],
-    ['正确答案显示在列表里', '业务专有词“正确答案”'],
-    ['年假选项被勾选，类型为事假', '状态词与枚举值'],
+    ['正常提交后提示“申请已提交”', 'ANCHOR_QUOTE：双引号文案'],
+    ['友好提示‘稍后重试’', 'ANCHOR_QUOTE：单引号文案'],
+    ['合理时长为 30 天', 'ANCHOR_NUM：阿拉伯数字'],
+    ['合理时长为三天', 'ANCHOR_NUM：中文数字（三 + 量词）'],
+    ['正常提交后按钮置灰', 'ANCHOR_STATE：状态变化词'],
+    ['正常跳转到 #/detail', 'ANCHOR_ROUTE：路由'],
+    ['合理时长不超过上限', 'ANCHOR_CMP：比较词'],
+    ['有效期内可以提交', 'VAGUE_SAFE：业务专有词“有效期”剔除后没有模糊词'],
+    ['正确答案显示在列表里', 'VAGUE_SAFE：业务专有词“正确答案”'],
   ]) {
     const r = await build(vagueDir(txt), {});
     ok(r.ok && !errsOf(r, 'AC_VAGUE').length, '23 AC_VAGUE 不误报：' + why + '（「' + txt + '」）', r.ok ? '' : JSON.stringify(r.report.errors.slice(0, 2)));
+  }
+  /* 单独的“一 + 量词”不是数字锚点（“给出一个友好的提示”“显示一条合适的提示”“正常跳转到下一页”仍然是模糊说法） */
+  for (const txt of ['给出一个友好的提示', '显示一条合适的提示', '正常跳转到下一页']) {
+    const r = await build(vagueDir(txt), {});
+    ok(!r.ok && errsOf(r, 'AC_VAGUE').length === 1, '23 单独的“一 + 量词”不算数字锚点：「' + txt + '」报 AC_VAGUE', JSON.stringify(r.report.errors.slice(0, 2)));
   }
   const vEnum = await build(variant(EXAMPLE, [[M02, SUBMIT_AC_RE, "      ac: { act: '切换假期类型', expect: '正常切换到事假' },\n"], [M02, "      desc: '点击后先做前端校验", "      fields: [{ key: 'tp', name: '类型', type: '枚举', required: false, options: ['年假', '事假', '病假'] }],\n      desc: '点击后先做前端校验"]]), {});
   ok(vEnum.ok && !errsOf(vEnum, 'AC_VAGUE').length, '23 当前功能点字段 options 里的枚举值（“事假”）算具体锚点', vEnum.ok ? '' : JSON.stringify(vEnum.report.errors.slice(0, 3)));
@@ -2732,6 +2741,79 @@ console.log('\n23. 1.6.0 验收条件、流程走查分级、模糊词、澄清�
   ok(!warnsOf(e3, 'STATE_EDGE_MISSING').length, '23 只扫页面标题和状态名 / 出现条件，不扫功能点 desc：请假样例不误报');
   const e4 = await build(edgeProject('', "stage: 'prototype',\n  "), {});
   ok(!warnsOf(e4, 'STATE_EDGE_MISSING').length, '23 原型阶段不检查 STATE_EDGE_MISSING');
+
+  /* --- 复审修复（r6）：编号、口径、流程省略 st、提醒数 --- */
+  /* 公共组件多组：同一端的未移除公共功能点连续编号 A、B、C，文档、右栏卡片、画板圆点一致，已移除项不占序号 */
+  const SH_GROUP = "  W.shared({\n    id: 'pc-extra', end: 'pc', title: 'PC 通用提示',\n    fns: [\n      { id: 'pc-gone', name: '旧提示', desc: '本版已移除的公共功能点，不占用序号。', src: '测试', changes: [{ ver: 'V1.0', type: 'removed', note: '测试移除' }] },\n      { id: 'pc-tip', name: '提示条', desc: '页面顶部显示一条固定提示，说明审批规则。', src: '测试' },\n      { id: 'pc-help', name: '帮助入口', desc: '点击后在新页面打开审批帮助文档。', src: '测试' }\n    ]\n  });\n  W.shared({\n    id: 'm-shell'";
+  const shDir = variant(EXAMPLE, [['prd/kit.js', "  W.shared({\n    id: 'm-shell'", SH_GROUP], ['prd/kit.js', "body: body, over: o.over", "body: '<div class=\"row g8\"><span data-fn=\"pc-tip\">提示条</span><span data-fn=\"pc-help\">帮助入口</span></div>' + body, over: o.over"]]);
+  const shR = await build(shDir, { md: true });
+  const shMd = shR.mdFile ? fs.readFileSync(shR.mdFile, 'utf8') : '';
+  ok(shR.ok && /##### A 顶部导航与账号菜单 `pc-nav`/.test(shMd) && /##### B 提示条 `pc-tip`/.test(shMd) && /##### C 帮助入口 `pc-help`/.test(shMd) && !/旧提示/.test((/\n## \d+ 公共组件[\s\S]*?(?=\n## \d+ )/.exec(shMd) || [''])[0]), '23 多组公共组件：需求文档里同一端的公共功能点连续编号 A、B、C，已移除项不占序号', shR.ok ? shMd.slice(shMd.indexOf('公共组件'), shMd.indexOf('公共组件') + 400) : JSON.stringify(shR.report.errors.slice(0, 3)));
+  if (shR.ok) {
+    const bs = await launch();
+    try {
+      const pg = await bs.newPage({ width: 1600, height: 1000 });
+      await pg.goto(fileUrl(shR.file) + '#/p/P01/list'); await pg.waitFor('window.__PRD_READY === true', 20000); await sleep(700);
+      await pg.evaluate('(function () { var t = document.querySelector("[data-tool=sdots]"); if (t && !t.classList.contains("on")) t.click(); })(); 1'); await sleep(500);
+      const info = JSON.parse(await pg.evaluate('JSON.stringify({ cards: Array.from(document.querySelectorAll("#right .fc[data-fid^=\\"S:\\"]")).map(function (c) { return [c.getAttribute("data-fid"), c.querySelector(".fc-h .n").textContent.trim()]; }), dots: Array.from(document.querySelectorAll("#dots .fdot[data-fdot^=\\"S:\\"]")).map(function (d) { return [d.getAttribute("data-fdot"), d.textContent.trim()]; }) })'));
+      const letters = info.cards.map((c) => c[1]);
+      ok(letters.filter((x) => x !== '×').sort().join(',') === 'A,B,C' && new Set(letters.filter((x) => x !== '×')).size === 3, '23 多组公共组件：查看器右栏卡片平铺，编号 A、B、C 不重复', JSON.stringify(info.cards));
+      const cardNo = Object.fromEntries(info.cards);
+      ok(info.dots.length >= 2 && info.dots.every(([k, n]) => cardNo[k] === n), '23 多组公共组件：画板圆点 #dots .fdot 的编号与右栏卡片一致，且不重复', JSON.stringify(info));
+    } finally { await bs.close(); }
+  }
+
+  /* 页面级和全局 rules 里的模糊表述也提醒（VAGUE_TEXT） */
+  const vWide = await build(variant(EXAMPLE, [['prd/pages/P01-todo.js', "  perm: '直属主管；HR 账号不显示此菜单',", "  perm: '直属主管；HR 账号不显示此菜单',\n  rules: ['列表加载速度合理即可'],"], [PROD, "  rules: [\n    { text: '时长按", "  rules: [\n    { text: '页面响应要及时' },\n    { text: '时长按"]]), {});
+  const vwt = warnsOf(vWide, 'VAGUE_TEXT');
+  ok(vWide.ok && vwt.some((w) => /^P01 待我审批 页面 规则 1/.test(w.msg) && /合理/.test(w.msg)) && vwt.some((w) => /^全局 规则 1/.test(w.msg) && /及时/.test(w.msg)), '23 页面级 rules 和全局 rules 的模糊表述：VAGUE_TEXT 提醒', vWide.ok ? JSON.stringify(vwt.map((w) => w.msg.slice(0, 50))) : JSON.stringify(vWide.report.errors.slice(0, 2)));
+
+  /* 前缀匹配的按钮到错了页面状态：精确点名，FLOW_WALK 阻断 */
+  const fwPrefix = await build(variant(EXAMPLE, [brk, [PROD, "点“确认提交”。', label: '确认提交' }", "点“确认”。', label: '确认提交' }"]]), {});
+  ok(!fwPrefix.ok && errsOf(fwPrefix, 'FLOW_WALK').length === 1 && /第 4 步/.test(errsOf(fwPrefix, 'FLOW_WALK')[0].msg), '23 tip 写“确认”、按钮“确认提交”（前缀匹配，算精确）到错状态：FLOW_WALK 阻断', JSON.stringify(fwPrefix.report.errors.slice(0, 2)));
+
+  /* 流程步骤省略 st：按页面第一个状态算，只计入该状态里出现的功能点 */
+  const STEP_PRODUCT = MINI_PRODUCT.replace("ends:", "flows: [{ id: 'f1', name: '看页面', steps: [{ p: 'P01', tip: '打开页面查看。' }] }],\n  ends:");
+  const stepPage = (stAttr) => "W.page({\n  id: 'P01', end: 'pc', title: '首页', goal: '用户打开后查看内容。',\n  states: [{ id: 'a', label: '默认', when: '任何用户进入' }, { id: 'b', label: '展开', when: '点击展开后' }],\n  fns: [\n    { id: 'fa', name: '默认内容', desc: '页面默认显示内容区域，仅展示。', ac: { pre: '打开页面', act: '查看页面内容', expect: '显示“内容区域”' }, src: '测试' },\n    { id: 'fb', name: '展开内容', desc: '点击展开后才显示的内容区域。', src: '测试' }\n  ],\n  render: function (c) { return W.ui.pc('x', '<div class=\"w\"><div data-fn=\"fa\">内容区域</div>' + (c.st === 'b' ? '<div data-fn=\"fb\">展开区域</div>' : '') + '</div>'); }\n});\n";
+  const stepProject = (prod) => {
+    const d = path.join(TMP, 'step-' + (++caseN));
+    fs.mkdirSync(path.join(d, 'prd', 'pages'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'prd', 'product.js'), prod);
+    fs.writeFileSync(path.join(d, 'prd', 'kit.js'), fs.readFileSync(path.join(miniDir, 'prd', 'kit.js'), 'utf8'));
+    fs.writeFileSync(path.join(d, 'prd', 'pages', 'P01-home.js'), stepPage());
+    return d;
+  };
+  const stepOmit = await build(stepProject(STEP_PRODUCT), {});
+  ok(stepOmit.ok && stepOmit.report.stats.acTotal === 1 && stepOmit.report.stats.acCovered === 1 && !warnsOf(stepOmit, 'AC_MISSING').length, '23 流程步骤省略 st：只计入默认状态（第一个状态）里的功能点，AC 覆盖率 1/1（状态 b 才出现的功能点不算）', stepOmit.ok ? JSON.stringify(stepOmit.report.stats) : JSON.stringify(stepOmit.report.errors.slice(0, 3)));
+  const stepB = await build(stepProject(STEP_PRODUCT.replace("{ p: 'P01', tip:", "{ p: 'P01', st: 'b', tip:")), {});
+  ok(!stepB.ok && errsOf(stepB, 'AC_MISSING').some((e) => /展开内容/.test(e.msg)) && !errsOf(stepB, 'AC_MISSING').some((e) => /默认内容/.test(e.msg)), '23 步骤写 st: b：只算状态 b 里出现的功能点，缺 ac 的“展开内容”报 AC_MISSING', JSON.stringify(stepB.report.errors.slice(0, 3)));
+
+  /* 流程全部已移除：不报 SEE_MISSING，不写走查统计，命令行不打印“0 条流程”和“交付前按流程截图” */
+  const allRm = variant(EXAMPLE, [[PROD, "id: 'f1', name: '员工发起请假', ends: '员工手机端', preset: 'normal',", "id: 'f1', name: '员工发起请假', ends: '员工手机端', preset: 'normal', changes: [{ ver: 'V1.0', type: 'removed', note: '测试移除' }],"], [PROD, "id: 'f2', name: '主管审批', ends: '审批台（PC）', preset: 'normal',", "id: 'f2', name: '主管审批', ends: '审批台（PC）', preset: 'normal', changes: [{ ver: 'V1.0', type: 'removed', note: '测试移除' }],"]]);
+  const allRmR = await build(allRm, {});
+  ok(allRmR.ok && !warnsOf(allRmR, 'SEE_MISSING').length && !allRmR.report.stats.flowWalk, '23 流程全部已移除：SEE_MISSING 不报，stats.flowWalk 不写', allRmR.ok ? JSON.stringify(allRmR.report.warns.map((w) => w.code)) : JSON.stringify(allRmR.report.errors.slice(0, 2)));
+  const cliRm = (() => { try { return execFileSync(process.execPath, [path.join(here, 'build.mjs'), allRm], { encoding: 'utf8' }); } catch (e) { return String(e.stdout || ''); } })();
+  ok(/✓ 结构检查通过/.test(cliRm) && !/0 条流程/.test(cliRm) && !/按流程截图/.test(cliRm), '23 流程全部已移除：命令行不打印“0 条流程 0 步”，也不提示“交付前按流程截图”', cliRm.slice(-400));
+
+  /* --quiet 的提醒数与 warnSummary.total 一致（信息类 IGNORED 不计） */
+  const quietOut = (() => { try { return execFileSync(process.execPath, [path.join(here, 'build.mjs'), variant(HOSTFX, []), '--quiet'], { encoding: 'utf8' }); } catch (e) { return String(e.stdout || ''); } })();
+  const hostFull = await build(variant(HOSTFX, []), {});
+  ok(hostFull.ok && hostFull.report.warns.length > hostFull.report.warnSummary.total && new RegExp('提醒 ' + hostFull.report.warnSummary.total + '(?!\\d)').test(quietOut), '23 --quiet 的“提醒 N”与 warnSummary.total 一致（托管样例 warns ' + (hostFull.report.warns && hostFull.report.warns.length) + ' 条，信息类不计）', quietOut.slice(-300));
+  const hostCli = (() => { try { return execFileSync(process.execPath, [path.join(here, 'build.mjs'), variant(HOSTFX, [])], { encoding: 'utf8' }); } catch (e) { return String(e.stdout || ''); } })();
+  ok(new RegExp('\\n提醒 ' + hostFull.report.warnSummary.total + ' 条（不阻止交付）').test(hostCli) && /\n信息 1 条（仅告知，不计入提醒数）：\n  - \[IGNORED\]/.test(hostCli) && new RegExp('⚠ 含 ' + hostFull.report.warnSummary.total + ' 条提醒').test(hostCli), '23 命令行明细：“提醒 N 条”与“⚠ 含 N 条提醒”一致，IGNORED 单列为“信息”', hostCli.slice(-700));
+
+  /* STATE_EDGE_MISSING：页面标题、when 触发；“下载中心”等不误报；已移除的恢复说明不算；P.nfr 里的恢复说明算 */
+  const edgeWith = (fn, prodExtra) => { const d = edgeProject('', prodExtra); const f = path.join(d, 'prd', 'pages', 'P01-up.js'); fs.writeFileSync(f, fn(fs.readFileSync(f, 'utf8'))); return d; };
+  const eTitle = await build(edgeWith((t) => t.replace("title: '上传页'", "title: '文件上传中'").replace("label: '上传中'", "label: '等待结果'").replace("when: '点击“开始上传”后到处理结束前'", "when: '点击后等待结果'")), {});
+  ok(eTitle.ok && warnsOf(eTitle, 'STATE_EDGE_MISSING').length === 1 && /页面标题「文件上传中」/.test(warnsOf(eTitle, 'STATE_EDGE_MISSING')[0].msg), '23 页面标题里有进行态（文件上传中）：STATE_EDGE_MISSING', eTitle.ok ? JSON.stringify(eTitle.report.warns.map((w) => w.msg.slice(0, 60))) : JSON.stringify(eTitle.report.errors.slice(0, 2)));
+  const eWhen = await build(edgeWith((t) => t.replace("label: '上传中'", "label: '等待结果'").replace("when: '点击“开始上传”后到处理结束前'", "when: '正在上传中，等待服务端返回'")), {});
+  ok(eWhen.ok && warnsOf(eWhen, 'STATE_EDGE_MISSING').length === 1 && /出现条件/.test(warnsOf(eWhen, 'STATE_EDGE_MISSING')[0].msg), '23 状态出现条件 when 里有进行态：STATE_EDGE_MISSING', eWhen.ok ? JSON.stringify(eWhen.report.warns.map((w) => w.msg.slice(0, 60))) : JSON.stringify(eWhen.report.errors.slice(0, 2)));
+  const eCenter = await build(edgeWith((t) => t.replace("title: '上传页'", "title: '处理中心'").replace("label: '上传中'", "label: '下载中心'").replace("when: '点击“开始上传”后到处理结束前'", "when: '保存中文件名时进入'")), {});
+  ok(eCenter.ok && !warnsOf(eCenter, 'STATE_EDGE_MISSING').length, '23 “处理中心”“下载中心”“保存中文件名”不是进行态：不误报', eCenter.ok ? JSON.stringify(eCenter.report.warns.map((w) => w.msg.slice(0, 60))) : JSON.stringify(eCenter.report.errors.slice(0, 2)));
+  const eRemoved = await build(edgeProject(", errors: [{ text: '上传失败请重试', changes: [{ ver: 'V1.0', type: 'removed', note: '测试移除' }] }]"), {});
+  ok(eRemoved.ok && warnsOf(eRemoved, 'STATE_EDGE_MISSING').length === 1, '23 已移除的 errors 不算恢复说明：仍提醒 STATE_EDGE_MISSING', eRemoved.ok ? '' : JSON.stringify(eRemoved.report.errors.slice(0, 2)));
+  const eNfr = await build(edgeProject('', "nfr: ['上传失败或超时时允许重试，不丢失已选文件'],\n  "), {});
+  ok(eNfr.ok && !warnsOf(eNfr, 'STATE_EDGE_MISSING').length, '23 全局非功能要求（P.nfr）里写了恢复说明：不提醒', eNfr.ok ? JSON.stringify(eNfr.report.warns.map((w) => w.msg.slice(0, 60))) : JSON.stringify(eNfr.report.errors.slice(0, 2)));
 
   /* --- 顶栏徽标 --- */
   const bw = await launch();

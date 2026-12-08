@@ -12,6 +12,6 @@ W.page({
     // 弹窗：{ id: 'new', label: '新建', when: '点击“新建”', layer: 'modal', enter: [{ click: '#btn-new' }], match: '#modal-new' }
   ],
   fns: [
-    // { id: 'filter', name: '', sel: '#kw, #status', desc: '', fields: [], src: '' }
+    // { id: 'filter', name: '', sel: '#kw, #status', desc: '', fields: [], src: '', ac: { pre: '', act: '', expect: '' } }
   ]
 });

@@ -424,7 +424,8 @@ export async function build(input, opts = {}) {
       w.warns.forEach((e) => report.warns.push(e));
       page.errors.slice(before).forEach((m) => addJsErr('按核心流程走查时：' + m));
       jsErrors = page.errors.slice();
-      report.stats.flowWalk = w.stats;
+      /* 流程都已移除（或没有步骤）时没有可走的，不写走查统计，命令行也不打印“0 条流程” */
+      if (w.stats.flows) report.stats.flowWalk = w.stats;
     }
     report.ok = report.errors.length === 0;
     report.stats.errors = report.errors.length;
@@ -580,7 +581,7 @@ async function writeExportPack(project, cfg, release, outFile, outName, sheets, 
 /* --quiet：只输出错误和一行汇总（修复循环里反复构建时用） */
 function printQuiet(r) {
   const s = r.report.stats;
-  const head = r.name + ' ' + r.release + '：页面 ' + s.pages + ' · 状态 ' + s.states + ' · 功能点 ' + s.fns + ' · 提醒 ' + r.report.warns.length;
+  const head = r.name + ' ' + r.release + '：页面 ' + s.pages + ' · 状态 ' + s.states + ' · 功能点 ' + s.fns + ' · 提醒 ' + ((r.report.warnSummary && r.report.warnSummary.total) || 0);
   if (r.ok) { console.log('✓ ' + head + ' · 已生成 ' + r.file + (r.mdFile ? ' 和 ' + path.basename(r.mdFile) : '')); return; }
   const byCode = {};
   r.report.errors.forEach((e) => { (byCode[e.code] = byCode[e.code] || []).push(e); });
@@ -620,7 +621,9 @@ function printReport(r) {
   const softWarns = r.report.warns.filter((w) => w.soft);
   const isWalk = (w) => w.code === 'FLOW_WALK' || w.code === 'FLOW_DIFF';
   const walkWarns = r.report.warns.filter(isWalk);
-  const hardWarns = r.report.warns.filter((w) => !w.soft && !isWalk(w));
+  const infoCodes = ['IGNORED', 'ONLINE'];   /* 同 doc.js D.WARN_INFO_CODES：只告知，不计入“提醒 N 条” */
+  const hardWarns = r.report.warns.filter((w) => !w.soft && !isWalk(w) && infoCodes.indexOf(w.code) < 0);
+  const infoWarns = r.report.warns.filter((w) => !w.soft && infoCodes.indexOf(w.code) >= 0);
   if (softWarns.length) {
     const byCode = {};
     softWarns.forEach((w) => { byCode[w.code] = (byCode[w.code] || 0) + 1; });
@@ -631,8 +634,12 @@ function printReport(r) {
     hardWarns.slice(0, 30).forEach((w) => console.log('  - [' + w.code + '] ' + w.msg));
     if (hardWarns.length > 30) console.log('  …另有 ' + (hardWarns.length - 30) + ' 条，加 --json 可看全部');
   }
+  if (infoWarns.length) {
+    console.log('\n信息 ' + infoWarns.length + ' 条（仅告知，不计入提醒数）：');
+    infoWarns.forEach((w) => console.log('  - [' + w.code + '] ' + w.msg));
+  }
   if (walkWarns.length) {
-    console.log('\n按核心流程走查提醒 ' + walkWarns.length + ' 条（不阻止交付；逐条看是原型的问题还是流程写法的问题）：');
+    console.log('\n按核心流程走查提醒 ' + walkWarns.length + ' 条（计入“含 N 条提醒”；不阻止交付；逐条看是原型的问题还是流程写法的问题）：');
     walkWarns.slice(0, 30).forEach((w) => console.log('  - [' + w.code + '] ' + w.msg));
     if (walkWarns.length > 30) console.log('  …另有 ' + (walkWarns.length - 30) + ' 条，用 snap.mjs --flows 看全部');
   }

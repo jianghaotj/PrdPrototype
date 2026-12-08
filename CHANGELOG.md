@@ -35,7 +35,7 @@
 - 新增 `D.WARN_LABELS`、`D.WARN_INFO_CODES = ['IGNORED', 'ONLINE']`、`D.warnSummary`：命令行、需求文档统计行、顶栏徽标共用口径，信息类和原型阶段降级的提醒不计入总数。
 - 命令行首行不变（`✓ 结构检查通过，已生成：…`），有提醒时下一行 `  ⚠ 含 N 条提醒：分类摘要`；`--json` 多 `warnSummary`。Markdown 统计行在日期括号之后追加 ` · 提醒 N 条（…）`。
 - 顶栏徽标：原型阶段仍是“原型阶段 · 结构检查通过”；完整需求模式有提醒时变为橙色 `.audit-badge.warn`，“结构检查通过 · 提醒 N 条”。
-- 编号连续：`D.fnIndex`、`D.fnNo`、`D.sharedNo`、`D.activeFlows` 过滤已移除项；正常视图编号连续上移，“本版变化”视图里已移除项显示 `×`；公共组件按组编号，与视图无关；核心流程 ①② 编号、`AC_MISSING` 统计也跳过已移除项。
+- 编号连续：`D.fnIndex`、`D.fnNo`、`D.sharedNo`、`D.activeFlows` 过滤已移除项；正常视图编号连续上移，“本版变化”视图里已移除项显示 `×`；公共组件在同一端内连续编号（所有端通用排在前），与视图无关；核心流程 ①② 编号、`AC_MISSING` 统计也跳过已移除项。
 - 长链路异常边：完整模式下，页面标题、状态名或出现条件里有“提交中、上传中、加载中、处理中”等进行态，而本页 `errors` / `rules`、页面规则、全局规则都没写失败、超时或重试，每页最多一条 `STATE_EDGE_MISSING` 提醒。
 - 跨处数值和规则冲突不做 `CONFLICT_HINT` 自动检查；`SKILL.md` 流程 C 和 `references/iteration.md` 写明“全量关键词 grep 回扫”的做法。
 
@@ -50,6 +50,19 @@
 - 已有完整需求项目升级后，缺 `ac` 的功能点和页面会让构建失败（`AC_MISSING`）；补 `ac`，或确属原型阶段的项目写 `stage: 'prototype'`。
 - 以前只提醒的 `FLOW_WALK`，在完整需求模式下精确点名的按钮到错了页面状态会阻断；画面文字差异改用 `FLOW_DIFF`，只提醒。
 - `ac` 里只写“正常、合理”的 `expect` 会报 `AC_VAGUE`。
+
+### 复审修复（1.6.0 内）
+
+- `D.acCoverage`：流程步骤省略 `st` 时按页面第一个状态筛选（`W.stOf`），不再把整页所有状态的功能点都算作流程覆盖；与走查、需求文档、`audit.js` 的口径一致。样例 `leave-approval`、`course-mgmt` 的 AC 覆盖率不变。
+- `ANCHOR_NUM`：单独的“一 + 量词”不再算数字锚点（“给出一个友好的提示”“正常跳转到下一页”报 `AC_VAGUE`）；“二、两、三……”及“十二”这类多字中文数字仍算。`ANCHOR_QUOTE` 补单引号 `‘…’`，与 `LITERAL` 对称。
+- 公共组件编号：`D.sharedNo(f, end)` 按端对所有未移除的公共功能点连续编号（`end: '*'` 的组件在前），需求文档、查看器右栏卡片、画板圆点一致，不再出现多个 A。右栏公共组件卡片按此顺序排列。新增 `D.sharedList(end)`。
+- `PROGRESS` 对“中心、中文、中台、中间、中途”加负向前瞻，“处理中心”“下载中心”“保存中文件名”不再误报 `STATE_EDGE_MISSING`；恢复词判断跳过已移除的 `rules` / `errors`，并把全局非功能要求（`P.nfr`）和全局规则（`P.rules`）一并纳入扫描。
+- 流程口径：`SEE_MISSING`、`UNREACHABLE`、`snap.mjs --flows` 入口统一用 `D.activeFlows()`；有效流程为 0 时，构建不写 `stats.flowWalk`，命令行不打印“0 条流程 0 步”和“交付前按流程截图”。
+- 命令行提醒口径：`--quiet` 的“提醒 N”改用 `warnSummary.total`；明细里 `IGNORED`、`ONLINE` 单列为“信息 N 条（仅告知，不计入提醒数）”，“提醒 N 条”与 `⚠ 含 N 条提醒` 一致，走查提醒（`FLOW_WALK` / `FLOW_DIFF`）单独一段并注明计入汇总。
+- 模板 `page-pc.js.tpl`、`page-mobile.js.tpl`、`page-host.js.tpl` 的示例功能点补 `ac: { pre, act, expect }`。
+- 文档：`spec-format.md` 与 `audit-codes.md` 的 `AC 覆盖率` 统计单位改为“步骤状态里出现的功能点，公共组件不计”；标记收集位置补 `ac`，澄清编号格式写明；`clarify.md` 改为 7 个维度并补排序；`audit-codes.md` 补 `UNKNOWN_KEY` 适用范围、`ID_CHAR` 的 ID 范围（修正表格多一列）；`snap.mjs` USAGE 补 `FLOW_WALK` 退出码。
+- 测试：第 23 节补多组公共组件编号（文档、右栏、画板圆点）、页面级和全局 `VAGUE_TEXT`、前缀匹配到错的 `FLOW_WALK`、`STATE_EDGE_MISSING`（标题、`when`、“下载中心”、已移除、`P.nfr`）、`--quiet` 提醒数、步骤省略 `st`、流程全部移除；重写 `AC_VAGUE` 不误报用例，让每条都带模糊词且只留一种锚点（引号、数字、状态、路由、比较、专有词）。
+- 已知遗留：`README.md` 和 `docs/images/` 里的示例截图（如 `leave-approval-pc-review.png`）生成于 1.6.0 之前，顶栏徽标还是“待确认 · AI 假设”样式，尚未随 1.6.0 的提醒徽标重拍。仓库里没有一键重拍脚本，需用 `snap.mjs` 手动重截；不影响功能。
 
 ## 1.5.0 · 2026-12-03
 

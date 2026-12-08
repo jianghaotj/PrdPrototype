@@ -28,7 +28,7 @@ const USAGE = `用法：node scripts/snap.mjs <原型.html> [选项]
   默认截“需求文档”和每个端的首页（原型阶段只截各端首页，圆点默认隐藏时标注“已隐藏”）
   --flows                  按每条核心流程从第 1 步真点到最后一步，每步截一张（f<流程>-<步>-页面_状态.png）。
                            交付前必跑：逐张看做完一页回到另一页时，进度、完成标记、按钮有没有跟着变。
-                           写了 see 的步骤没看到对应文字、或没真点到时退出码为 1
+                           写了 see 的步骤没看到对应文字、没真点到，或精确点名的按钮到错了页面状态（FLOW_WALK 错误）时退出码为 1
   --view "#/p/P02/reject"  追加要截的视图（可重复）；页面状态用 #/p/<页面ID>/<状态ID>
   --only                   只截 --view 指定的视图（和 --flows 一起用时只截流程）
   --chg                    打开“本版变化”视图后再截
@@ -94,7 +94,7 @@ try {
     if (diag.view === 'page') console.log('  页面 ' + diag.page + ' / ' + diag.state + ' · 圆点 ' + diag.dots.length + (dotsHidden ? '（已隐藏）' : '') + ' · 当前可见功能点 ' + (diag.visibleFns.length - diag.sharedVisible) + (diag.sharedVisible ? '（另有公共组件 ' + diag.sharedVisible + ' 个，圆点默认隐藏）' : '') + (diag.ignoredMarks ? ' · 不纳入标记 ' + diag.ignoredMarks + (dotsHidden ? '（已隐藏）' : '') : '') + (diag.unknown ? ' · 当前画面未登记' : ''));
   }
   if (o.flows && !bad) {
-    const nFlows = await page.evaluate('(W.P.flows || []).length');
+    const nFlows = await page.evaluate('(W.doc.activeFlows ? W.doc.activeFlows() : (W.P.flows || [])).length');
     if (!nFlows) console.log('\n没有核心流程（product.flows），--flows 没有可走的');
     else {
       console.log('\n按核心流程真点并截图（每条流程从默认演示数据开始）：');

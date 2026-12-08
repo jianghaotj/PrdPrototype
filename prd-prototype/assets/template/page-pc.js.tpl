@@ -11,7 +11,8 @@ W.page({
     // {
     //   id: 'filter', name: '', desc: '用户怎么操作、系统怎么响应',
     //   fields: [{ key: 'kw', name: '', type: '文本', required: false, rule: '' }],
-    //   rules: [], errors: [], src: '需求材料 §x'
+    //   rules: [], errors: [], src: '需求材料 §x',
+    //   ac: { pre: '', act: '', expect: '' }   // 验收条件：前置条件、用户操作、预期结果（核心流程覆盖的功能点必写）
     // }
   ],
   render: function (c) {

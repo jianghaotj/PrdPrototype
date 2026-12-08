@@ -637,7 +637,7 @@ body.cmt-on .cmt-panel{display:flex}
 </head>
 <body>
 <div id="app"><header id="top"></header><aside id="left"></aside><main id="stagewrap"><div id="stage"><div id="stage-in"></div></div><div id="flowbar"></div></main><aside id="right"></aside></div>
-<script type="application/json" id="prd-audit">{"behave":{},"ok":true,"at":"2026-12-08T08:28:12.006Z","release":"V1.0","errors":[],"warns":[{"code":"SEE_MISSING","msg":"核心流程（2 条）一条 see 都没写：做完一页回到另一页的结果（进度、完成标记、按钮），构建只核对到了哪个状态，内容对不对拦不住，只能靠 snap.mjs --flows 的截图人工看。建议在这类步骤写 see，如提交后回到详情 see: '待审批'","where":""}],"stats":{"acCovered":17,"acTotal":17,"pages":7,"states":15,"fns":22,"fields":37,"pending":6,"assumed":10,"changes":0,"gaps":0,"release":"V1.0","interactive":57,"covered":57,"ignored":0,"renders":60,"errors":0,"warns":1,"netRequests":0,"netBlocked":0,"flowWalk":{"flows":2,"steps":9,"clicked":7,"jumped":0,"see":0,"seeFailed":0,"seeUnchecked":0,"shots":0}},"fnStates":{"M01":{"balance":["list","empty"],"create":["list","empty"],"records":["list","empty"]},"M02":{"form":["form","err"],"submit":["form","err"],"confirm":["confirm"]},"M03":{"info":["pending","approved","rejected"],"progress":["pending","approved","rejected"],"withdraw":["pending","withdraw"],"again":["rejected"]},"M04":{"profile":["me"]},"P01":{"filter":["list","empty"],"table":["list","empty"]},"P02":{"summary":["detail"],"history":["detail"],"decide":["detail"],"reject-form":["reject"]},"P03":{"month-pick":["month"],"export":["month"],"dept-table":["month"]}},"links":{"M02":[{"from":"M01","fromSt":"list","label":"年假5 天另有 1.5 天审批中","st":"form"},{"from":"M01","fromSt":"list","label":"病假8 天","st":"form"},{"from":"M01","fromSt":"list","label":"事假3 天","st":"form"},{"from":"M01","fromSt":"list","label":"发起请假","st":"form"},{"from":"M01","fromSt":"list","label":"年假0 天","st":"form"},{"from":"M03","fromSt":"rejected","label":"重新发起","st":"form"}],"M03":[{"from":"M01","fromSt":"list","label":"年假待审批11/05 上午 – 11","st":"pending"},{"from":"M01","fromSt":"list","label":"病假已通过10/21 全天 · 1 ","st":"approved"},{"from":"M01","fromSt":"list","label":"事假已驳回09/30 下午 · 0.","st":"rejected"},{"from":"M02","fromSt":"confirm","label":"确认提交","st":"pending"}],"M01":[{"from":"M02","fromSt":"form","label":"返回","st":"list"},{"from":"M03","fromSt":"pending","label":"返回","st":"list"},{"from":"M03","fromSt":"withdraw","label":"撤回","st":"list"},{"from":"M04","fromSt":"me","label":"请假","st":"list"}],"M04":[{"from":"M01","fromSt":"list","label":"我的","st":"me"}],"P01":[{"from":"P02","fromSt":"detail","label":"关闭","st":"list"},{"from":"P02","fromSt":"detail","label":"通过","st":"list"},{"from":"P02","fromSt":"reject","label":"确认驳回","st":"list"},{"from":"P03","fromSt":"month","label":"请假审批审批台","st":"list"},{"from":"P03","fromSt":"month","label":"待我审批 3","st":"list"}],"P03":[{"from":"P01","fromSt":"list","label":"请假统计","st":"month"}],"P02":[{"from":"P01","fromSt":"list","label":"审批","st":"detail"}]},"inventory":{"pages":[{"k":"M01","l":"M01 请假首页"},{"k":"M02","l":"M02 发起请假"},{"k":"M03","l":"M03 请假详情"},{"k":"M04","l":"M04 我的"},{"k":"P01","l":"P01 待我审批"},{"k":"P02","l":"P02 审批详情"},{"k":"P03","l":"P03 请假统计"}],"states":[{"k":"M01/list","l":"M01 请假首页 · 状态「有请假记录」"},{"k":"M01/empty","l":"M01 请假首页 · 状态「无请假记录」"},{"k":"M02/form","l":"M02 发起请假 · 状态「填写中」"},{"k":"M02/err","l":"M02 发起请假 · 状态「校验未通过」"},{"k":"M02/confirm","l":"M02 发起请假 · 状态「确认提交」"},{"k":"M03/pending","l":"M03 请假详情 · 状态「待审批」"},{"k":"M03/approved","l":"M03 请假详情 · 状态「已通过」"},{"k":"M03/rejected","l":"M03 请假详情 · 状态「已驳回」"},{"k":"M03/withdraw","l":"M03 请假详情 · 状态「撤回确认」"},{"k":"M04/me","l":"M04 我的 · 状态「默认」"},{"k":"P01/list","l":"P01 待我审批 · 状态「有待审批」"},{"k":"P01/empty","l":"P01 待我审批 · 状态「全部处理完」"},{"k":"P02/detail","l":"P02 审批详情 · 状态「查看详情」"},{"k":"P02/reject","l":"P02 审批详情 · 状态「填写驳回原因」"},{"k":"P03/month","l":"P03 请假统计 · 状态「按月查看」"}],"fns":[{"k":"M01/balance","l":"M01 请假首页 · 功能点「假期余额」"},{"k":"M01/create","l":"M01 请假首页 · 功能点「发起请假」"},{"k":"M01/records","l":"M01 请假首页 · 功能点「最近请假记录」"},{"k":"M02/form","l":"M02 发起请假 · 功能点「请假信息表单」"},{"k":"M02/submit","l":"M02 发起请假 · 功能点「提交申请」"},{"k":"M02/confirm","l":"M02 发起请假 · 功能点「确认提交」"},{"k":"M03/info","l":"M03 请假详情 · 功能点「单据信息」"},{"k":"M03/progress","l":"M03 请假详情 · 功能点「审批进度」"},{"k":"M03/withdraw","l":"M03 请假详情 · 功能点「撤回申请」"},{"k":"M03/again","l":"M03 请假详情 · 功能点「重新发起」"},{"k":"M04/profile","l":"M04 我的 · 功能点「个人信息」"},{"k":"P01/filter","l":"P01 待我审批 · 功能点「状态筛选与搜索」"},{"k":"P01/table","l":"P01 待我审批 · 功能点「请假单列表」"},{"k":"P02/summary","l":"P02 审批详情 · 功能点「申请信息」"},{"k":"P02/history","l":"P02 审批详情 · 功能点「申请人本年度请假」"},{"k":"P02/decide","l":"P02 审批详情 · 功能点「通过 / 驳回」"},{"k":"P02/reject-form","l":"P02 审批详情 · 功能点「驳回原因」"},{"k":"P03/month-pick","l":"P03 请假统计 · 功能点「统计月份」"},{"k":"P03/dept-table","l":"P03 请假统计 · 功能点「部门请假汇总」"},{"k":"P03/export","l":"P03 请假统计 · 功能点「导出明细」"},{"k":"公共/pc-shell/pc-nav","l":"公共组件「PC 顶部导航」 · 功能点「顶部导航与账号菜单」"},{"k":"公共/m-shell/m-tab","l":"公共组件「手机端底部导航」 · 功能点「底部导航」"}]},"scope":null,"needOnline":false,"warnSummary":{"total":1,"text":"未写 see 1"}}</script>
+<script type="application/json" id="prd-audit">{"behave":{},"ok":true,"at":"2026-12-08T10:34:05.484Z","release":"V1.0","errors":[],"warns":[{"code":"SEE_MISSING","msg":"核心流程（2 条）一条 see 都没写：做完一页回到另一页的结果（进度、完成标记、按钮），构建只核对到了哪个状态，内容对不对拦不住，只能靠 snap.mjs --flows 的截图人工看。建议在这类步骤写 see，如提交后回到详情 see: '待审批'","where":""}],"stats":{"acCovered":17,"acTotal":17,"pages":7,"states":15,"fns":22,"fields":37,"pending":6,"assumed":10,"changes":0,"gaps":0,"release":"V1.0","interactive":57,"covered":57,"ignored":0,"renders":60,"errors":0,"warns":1,"netRequests":0,"netBlocked":0,"flowWalk":{"flows":2,"steps":9,"clicked":7,"jumped":0,"see":0,"seeFailed":0,"seeUnchecked":0,"shots":0}},"fnStates":{"M01":{"balance":["list","empty"],"create":["list","empty"],"records":["list","empty"]},"M02":{"form":["form","err"],"submit":["form","err"],"confirm":["confirm"]},"M03":{"info":["pending","approved","rejected"],"progress":["pending","approved","rejected"],"withdraw":["pending","withdraw"],"again":["rejected"]},"M04":{"profile":["me"]},"P01":{"filter":["list","empty"],"table":["list","empty"]},"P02":{"summary":["detail"],"history":["detail"],"decide":["detail"],"reject-form":["reject"]},"P03":{"month-pick":["month"],"export":["month"],"dept-table":["month"]}},"links":{"M02":[{"from":"M01","fromSt":"list","label":"年假5 天另有 1.5 天审批中","st":"form"},{"from":"M01","fromSt":"list","label":"病假8 天","st":"form"},{"from":"M01","fromSt":"list","label":"事假3 天","st":"form"},{"from":"M01","fromSt":"list","label":"发起请假","st":"form"},{"from":"M01","fromSt":"list","label":"年假0 天","st":"form"},{"from":"M03","fromSt":"rejected","label":"重新发起","st":"form"}],"M03":[{"from":"M01","fromSt":"list","label":"年假待审批11/05 上午 – 11","st":"pending"},{"from":"M01","fromSt":"list","label":"病假已通过10/21 全天 · 1 ","st":"approved"},{"from":"M01","fromSt":"list","label":"事假已驳回09/30 下午 · 0.","st":"rejected"},{"from":"M02","fromSt":"confirm","label":"确认提交","st":"pending"}],"M01":[{"from":"M02","fromSt":"form","label":"返回","st":"list"},{"from":"M03","fromSt":"pending","label":"返回","st":"list"},{"from":"M03","fromSt":"withdraw","label":"撤回","st":"list"},{"from":"M04","fromSt":"me","label":"请假","st":"list"}],"M04":[{"from":"M01","fromSt":"list","label":"我的","st":"me"}],"P01":[{"from":"P02","fromSt":"detail","label":"关闭","st":"list"},{"from":"P02","fromSt":"detail","label":"通过","st":"list"},{"from":"P02","fromSt":"reject","label":"确认驳回","st":"list"},{"from":"P03","fromSt":"month","label":"请假审批审批台","st":"list"},{"from":"P03","fromSt":"month","label":"待我审批 3","st":"list"}],"P03":[{"from":"P01","fromSt":"list","label":"请假统计","st":"month"}],"P02":[{"from":"P01","fromSt":"list","label":"审批","st":"detail"}]},"inventory":{"pages":[{"k":"M01","l":"M01 请假首页"},{"k":"M02","l":"M02 发起请假"},{"k":"M03","l":"M03 请假详情"},{"k":"M04","l":"M04 我的"},{"k":"P01","l":"P01 待我审批"},{"k":"P02","l":"P02 审批详情"},{"k":"P03","l":"P03 请假统计"}],"states":[{"k":"M01/list","l":"M01 请假首页 · 状态「有请假记录」"},{"k":"M01/empty","l":"M01 请假首页 · 状态「无请假记录」"},{"k":"M02/form","l":"M02 发起请假 · 状态「填写中」"},{"k":"M02/err","l":"M02 发起请假 · 状态「校验未通过」"},{"k":"M02/confirm","l":"M02 发起请假 · 状态「确认提交」"},{"k":"M03/pending","l":"M03 请假详情 · 状态「待审批」"},{"k":"M03/approved","l":"M03 请假详情 · 状态「已通过」"},{"k":"M03/rejected","l":"M03 请假详情 · 状态「已驳回」"},{"k":"M03/withdraw","l":"M03 请假详情 · 状态「撤回确认」"},{"k":"M04/me","l":"M04 我的 · 状态「默认」"},{"k":"P01/list","l":"P01 待我审批 · 状态「有待审批」"},{"k":"P01/empty","l":"P01 待我审批 · 状态「全部处理完」"},{"k":"P02/detail","l":"P02 审批详情 · 状态「查看详情」"},{"k":"P02/reject","l":"P02 审批详情 · 状态「填写驳回原因」"},{"k":"P03/month","l":"P03 请假统计 · 状态「按月查看」"}],"fns":[{"k":"M01/balance","l":"M01 请假首页 · 功能点「假期余额」"},{"k":"M01/create","l":"M01 请假首页 · 功能点「发起请假」"},{"k":"M01/records","l":"M01 请假首页 · 功能点「最近请假记录」"},{"k":"M02/form","l":"M02 发起请假 · 功能点「请假信息表单」"},{"k":"M02/submit","l":"M02 发起请假 · 功能点「提交申请」"},{"k":"M02/confirm","l":"M02 发起请假 · 功能点「确认提交」"},{"k":"M03/info","l":"M03 请假详情 · 功能点「单据信息」"},{"k":"M03/progress","l":"M03 请假详情 · 功能点「审批进度」"},{"k":"M03/withdraw","l":"M03 请假详情 · 功能点「撤回申请」"},{"k":"M03/again","l":"M03 请假详情 · 功能点「重新发起」"},{"k":"M04/profile","l":"M04 我的 · 功能点「个人信息」"},{"k":"P01/filter","l":"P01 待我审批 · 功能点「状态筛选与搜索」"},{"k":"P01/table","l":"P01 待我审批 · 功能点「请假单列表」"},{"k":"P02/summary","l":"P02 审批详情 · 功能点「申请信息」"},{"k":"P02/history","l":"P02 审批详情 · 功能点「申请人本年度请假」"},{"k":"P02/decide","l":"P02 审批详情 · 功能点「通过 / 驳回」"},{"k":"P02/reject-form","l":"P02 审批详情 · 功能点「驳回原因」"},{"k":"P03/month-pick","l":"P03 请假统计 · 功能点「统计月份」"},{"k":"P03/dept-table","l":"P03 请假统计 · 功能点「部门请假汇总」"},{"k":"P03/export","l":"P03 请假统计 · 功能点「导出明细」"},{"k":"公共/pc-shell/pc-nav","l":"公共组件「PC 顶部导航」 · 功能点「顶部导航与账号菜单」"},{"k":"公共/m-shell/m-tab","l":"公共组件「手机端底部导航」 · 功能点「底部导航」"}]},"scope":null,"needOnline":false,"warnSummary":{"total":1,"text":"未写 see 1"}}</script>
 <script type="application/json" id="prd-scope"></script>
 <script>
 /*! @license DOMPurify 3.5.0 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.0/LICENSE */
@@ -1603,12 +1603,27 @@ if(__exports != exports)module.exports = exports;return module.exports}));
     var i = D.fnIndex(p, f.id);
     return i < 0 ? '×' : i + 1;
   };
-  /* 公共组件功能点的显示编号：按所在公共组件分组、只排除已移除项，与是否“只看本版变化”无关 */
-  D.sharedNo = function (f) {
+  /* 公共组件功能点的显示编号：同一端的所有未移除公共组件功能点连续排（A、B、C…），不按公共组件分组重新从 A 起。
+     排序：end 为 '*'（所有端）的组件在前，本端组件在后，所以同一个功能点在每个端的编号一致。
+     需求文档按组展示、查看器右栏平铺展示都用这一个编号；与是否“只看本版变化”无关。
+     end 不传时取功能点所在组件的 end（需求文档用）。 */
+  D.sharedList = function (end) {
+    var out = [];
+    [true, false].forEach(function (wild) {
+      W.sharedGroups.forEach(function (g) {
+        if ((g.end === '*') !== wild) return;
+        if (!wild && g.end !== end) return;
+        g.fns.forEach(function (f) { if (!D.removed(f)) out.push(f); });
+      });
+    });
+    return out;
+  };
+  D.sharedNo = function (f, end) {
     if (!f || D.removed(f)) return '×';
     var g = W.sharedGroups.find(function (x) { return x.fns.indexOf(f) >= 0; });
     if (!g) return '×';
-    return D.letter(g.fns.filter(function (x) { return !D.removed(x); }).indexOf(f));
+    var i = D.sharedList(end || g.end).indexOf(f);
+    return i < 0 ? '×' : D.letter(i);
   };
   /* 未移除的核心流程：编号（①②…）按它连续排 */
   D.activeFlows = function () { return (W.P.flows || []).filter(function (f) { return !D.removed(f); }); };
@@ -1901,6 +1916,8 @@ if(__exports != exports)module.exports = exports;return module.exports}));
 
     /* 公共组件 */
     var groups = W.sharedGroups.filter(function (g) { return g.fns.some(function (f) { return only ? D.fnChanged(f, ver) : !D.removed(f); }); });
+    /* 与 D.sharedNo 的排序一致：所有端通用（end: '*'）的组件在前，保证字母顺序和阅读顺序一致 */
+    groups = groups.filter(function (g) { return g.end === '*'; }).concat(groups.filter(function (g) { return g.end !== '*'; }));
     if (groups.length) {
       chapter('公共组件');
       groups.forEach(function (g) {
@@ -2299,7 +2316,7 @@ if(__exports != exports)module.exports = exports;return module.exports}));
       (fl.steps || []).forEach(function (st) {
         var sp = W.pages[st.p];
         if (!sp || D.removed(sp)) return;
-        var seen = statesOf(sp), sid = st.st || '';
+        var seen = statesOf(sp), sid = W.stOf(sp.id, st.st);
         (sp.fns || []).forEach(function (f) {
           if (D.removed(f) || f.ui === false) return;
           if (seen && sid && (seen[f.id] || []).indexOf(sid) < 0) return;
@@ -2649,8 +2666,8 @@ if(__exports != exports)module.exports = exports;return module.exports}));
   /* 业务里的专有复合词，含“正确、有效、正常、合理”但不是模糊说法 */
   var VAGUE_SAFE = /正确答案|正确率|正确数|正确题|正确选项|有效期|有效时长|有效时间|有效天数|有效证件|有效身份|有效账号|有效订单|有效记录|有效作答|有效分|正常状态|正常营业|正常价|合理性校验/g;
   var LITERAL = /“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|‘[^’]*’|《[^》]*》|`[^`]*`/g;
-  var ANCHOR_QUOTE = /“[^”]+”|"[^"]+"|「[^」]+」|『[^』]+』|《[^》]+》|`[^`]+`/;
-  var ANCHOR_NUM = /\d|[一二两三四五六七八九十百千万]+\s*(?:个|天|秒|分钟|小时|次|条|位|项|页|级|行|字|倍)/;
+  var ANCHOR_QUOTE = /“[^”]+”|"[^"]+"|「[^」]+」|『[^』]+』|‘[^’]+’|《[^》]+》|`[^`]+`/;
+  var ANCHOR_NUM = /\d|(?:[二两三四五六七八九十百千万]|[一二两三四五六七八九十百千万]{2,})\s*(?:个|天|秒|分钟|小时|次|条|位|项|页|级|行|字|倍)/;
   var ANCHOR_CMP = /[≥≤><=]|大于|小于|不超过|不少于|至少|至多|不低于|不高于|以内|以上|以下|超过|不足/;
   var ANCHOR_ROUTE = /#\/[\w\/-]+|\b[A-Z]{1,3}\d{2,}\b|(?:^|\s)\/[a-z][\w\/-]+|https?:\/\//;
   var ANCHOR_STATE = /启用|禁用|不可点|置灰|勾选|选中|升序|倒序|降序|\btrue\b|\bfalse\b/i;
@@ -2668,7 +2685,7 @@ if(__exports != exports)module.exports = exports;return module.exports}));
   }
   function enumsOf(opts) { return Array.isArray(opts) ? opts : typeof opts === 'string' ? opts.split(/[、,，/|]/).map(function (x) { return x.trim(); }) : []; }
   /* “进行态”词：长链路状态，需要有失败、中断、重试一类的出路 */
-  var PROGRESS = /(?:提交|上传|下载|加载|处理|支付|导入|导出|生成|同步|发送|执行|识别|转码|解析|排队|计算|校验|保存|创建|传输|批改|打包|转换)中|进行中/;
+  var PROGRESS = /(?:提交|上传|下载|加载|处理|支付|导入|导出|生成|同步|发送|执行|识别|转码|解析|排队|计算|校验|保存|创建|传输|批改|打包|转换)中(?![心文台间途])|进行中/;
   var RECOVER = /失败|超时|重试|取消|中断|断网|异常|恢复|回滚|撤销|终止|出错|错误|网络|重新/;
 
   W.runAudit = async function (opts) {
@@ -2900,8 +2917,9 @@ if(__exports != exports)module.exports = exports;return module.exports}));
       if (f.preset) checkSet('preset=' + f.preset, '流程「' + f.name + '」');
     });
     /* 有核心流程、一条 see 都没写：跨页的结果构建拦不住，只提醒一次（复核 r5 Q5） */
-    if ((P.flows || []).length && !(P.flows || []).some(function (f) { return (f.steps || []).some(function (s) { return s.see != null; }); })) {
-      Wn('SEE_MISSING', '核心流程（' + P.flows.length + ' 条）一条 see 都没写：做完一页回到另一页的结果（进度、完成标记、按钮），构建只核对到了哪个状态，内容对不对拦不住，只能靠 snap.mjs --flows 的截图人工看。建议在这类步骤写 see，如提交后回到详情 see: \'待审批\'');
+    var actFlows = D.activeFlows();
+    if (actFlows.length && !actFlows.some(function (f) { return (f.steps || []).some(function (s) { return s.see != null; }); })) {
+      Wn('SEE_MISSING', '核心流程（' + actFlows.length + ' 条）一条 see 都没写：做完一页回到另一页的结果（进度、完成标记、按钮），构建只核对到了哪个状态，内容对不对拦不住，只能靠 snap.mjs --flows 的截图人工看。建议在这类步骤写 see，如提交后回到详情 see: \'待审批\'');
     }
 
     /* 澄清结论追溯：引用的澄清编号必须存在；clarify[].landed 写的落点必须存在 */
@@ -2937,7 +2955,8 @@ if(__exports != exports)module.exports = exports;return module.exports}));
 
     /* 长链路进行态（提交中、上传中……）要有失败、中断、重试的出路：只看页面标题和状态名、出现条件，每页最多提醒一次 */
     if (!PROTO) {
-      var globalRecover = D.items(P.rules).concat(D.items(P.nfr)).some(function (r) { return RECOVER.test(String(r.text || '')); });
+      var recovers = function (list) { return D.items(list).some(function (r) { return !D.removed(r) && RECOVER.test(String(r.text || '')); }); };
+      var globalRecover = recovers(P.rules) || recovers(P.nfr);
       pageList.forEach(function (p) {
         if (D.removed(p)) return;
         var hit = null;
@@ -2948,9 +2967,9 @@ if(__exports != exports)module.exports = exports;return module.exports}));
           else if (PROGRESS.test(String(st.when || ''))) hit = '状态「' + (st.label || st.id) + '」的出现条件';
         });
         if (!hit) return;
-        var local = (p.fns || []).filter(function (f) { return !D.removed(f); }).some(function (f) { return D.items(f.errors).concat(D.items(f.rules)).some(function (r) { return RECOVER.test(String(r.text || '')); }); });
-        if (local || D.items(p.rules).some(function (r) { return RECOVER.test(String(r.text || '')); }) || globalRecover) return;
-        Wn('STATE_EDGE_MISSING', p.id + ' ' + p.title + ' 的' + hit + '是进行中的状态，但本页功能点的 errors / rules、页面规则、全局规则里都没写失败、超时、中断或重试怎么处理。补一条异常恢复说明');
+        var local = (p.fns || []).filter(function (f) { return !D.removed(f); }).some(function (f) { return recovers(f.errors) || recovers(f.rules); });
+        if (local || recovers(p.rules) || globalRecover) return;
+        Wn('STATE_EDGE_MISSING', p.id + ' ' + p.title + ' 的' + hit + '是进行中的状态，但本页功能点的 errors / rules、页面规则、全局规则或非功能要求里都没写失败、超时、中断或重试怎么处理。补一条异常恢复说明');
       });
     }
 
@@ -3263,7 +3282,7 @@ if(__exports != exports)module.exports = exports;return module.exports}));
     pageList.forEach(function (p) {
       var e = W.end(p.end);
       if (W.host.isHosted(p)) return;
-      var inFlow = (P.flows || []).some(function (f) { return f.steps.some(function (s) { return s.p === p.id; }); });
+      var inFlow = D.activeFlows().some(function (f) { return (f.steps || []).some(function (s) { return s.p === p.id; }); });
       if (!(R.links[p.id] || []).length && !(e && e.home === p.id) && !inFlow && (W.order[p.end] || [])[0] !== p.id) Wn('UNREACHABLE', p.id + ' ' + p.title + ' 没有任何入口跳转到它（不在首页、流程中，也没有按钮链接过来）');
     });
     R.fnStates = seen;
@@ -4873,7 +4892,7 @@ W.page({
       var st = D.status(x.f);
       var cls = 'fdot' + (st !== 'confirmed' ? ' st-' + st : '') + (c && (only || D.multiRelease()) ? ' v-' + (c.type === 'added' ? 'add' : 'mod') : '') + (ui.sel === x.f.id ? ' on' : '');
       var key = (x.shared ? 'S:' : '') + x.f.id;
-      html += '<span class="' + cls + '" data-fdot="' + h.esc(key) + '" style="left:' + px.toFixed(1) + 'px;top:' + py.toFixed(1) + 'px" title="' + h.esc(x.f.name) + '">' + (x.shared ? D.sharedNo(x.f) : D.fnNo(ui.cur.p, x.f)) + '</span>';
+      html += '<span class="' + cls + '" data-fdot="' + h.esc(key) + '" style="left:' + px.toFixed(1) + 'px;top:' + py.toFixed(1) + 'px" title="' + h.esc(x.f.name) + '">' + (x.shared ? D.sharedNo(x.f, ui.cur.p.end) : D.fnNo(ui.cur.p, x.f)) + '</span>';
     });
     /* 托管原型里“有但不纳入本次需求”的元素：虚线框出，每条规则最多标 3 处，避免评审误以为要做 */
     if (hosted && ui.cur) {
@@ -5182,12 +5201,13 @@ W.page({
   }
 
   /* ---------- 右侧需求面板 ---------- */
+  /* shared：公共组件卡片传所在页面的端 ID（用于连续编号），本页功能点传 false */
   function cardHTML(f, p, states, shared) {
     var key = (shared ? 'S:' : '') + f.id;
     var st = D.status(f);
     var removed = D.removed(f);
     var visible = fnVisibleForRole(f, ui.role);
-    var n = shared ? D.sharedNo(f) : D.fnNo(p, f);
+    var n = shared ? D.sharedNo(f, shared) : D.fnNo(p, f);
     return '<div class="fc' + (removed ? ' removed fold' : !visible ? ' hidden-role' : '') + '" data-fid="' + h.esc(key) + '" data-fn="' + h.esc(f.id) + '" style="' + (!visible ? 'display:none' : '') + '"><div class="fc-h" data-fc="' + h.esc(key) + '"><span class="n' + (shared ? ' sh' : st !== 'confirmed' ? ' st-' + st : '') + '">' + n + '</span><b>' + h.esc(f.name) + '<span class="fid">' + h.esc(f.id) + '</span> ' + D.badgeHTML(f, D.multiRelease() ? D.cur() : '__none__') + (f.ui === false ? '<span class="bdg ui">无界面</span>' : '') + '</b>' + cmtBtnHTML(key) + '</div>' +
       '<div class="fc-b">' + D.fnBodyHTML(f, p, { states: states, ver: D.multiRelease() ? D.cur() : '__none__', showRemoved: chgOn() }) + '</div></div>';
   }
@@ -5226,10 +5246,12 @@ W.page({
       }).join('') + '</div></div>';
     }
     if (!HOST.isHosted(p)) s += '<div class="np-sec"><h3>本页可跳转</h3><div class="lk" id="np-links"></div></div>';
-    var shared = W.sharedFns(p.end);
+    /* 公共组件卡片按编号顺序排（end: '*' 的在前，同 D.sharedList），已移除的排最后 */
+    var shOrder = D.sharedList(p.end);
+    var shared = W.sharedFns(p.end).sort(function (a, b) { var x = shOrder.indexOf(a.fn), y = shOrder.indexOf(b.fn); return (x < 0 ? 1e6 : x) - (y < 0 ? 1e6 : y); });
     if (shared.length) {
       s += '<div class="np-sec"><h3>公共组件<span class="r"><span class="mini-sw' + (pref('sharedDots') ? ' on' : '') + '" data-tool="sdots" title="在画板上显示公共组件的标注"><i></i>圆点</span></span></h3>' +
-        shared.filter(function (x) { return only || !D.removed(x.fn); }).map(function (x) { var c = cardHTML(x.fn, null, null, true); return only && D.fnChanged(x.fn) ? c : c.replace('class="fc', 'class="fc fold'); }).join('') + '</div>';
+        shared.filter(function (x) { return only || !D.removed(x.fn); }).map(function (x) { var c = cardHTML(x.fn, null, null, p.end); return only && D.fnChanged(x.fn) ? c : c.replace('class="fc', 'class="fc fold'); }).join('') + '</div>';
     }
     s += '<a class="tolink" href="#/doc/d-pg-' + h.esc(p.id) + '">在需求文档中查看本页 →</a></div>';
     $('#right').innerHTML = s;

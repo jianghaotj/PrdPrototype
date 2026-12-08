@@ -8,7 +8,7 @@ W.page({
     { id: 'default', label: '默认', when: '' }
   ],
   fns: [
-    // { id: 'list', name: '', desc: '', fields: [], empty: '', src: '' }
+    // { id: 'list', name: '', desc: '', fields: [], empty: '', src: '', ac: { pre: '', act: '', expect: '' } }
   ],
   render: function (c) {
     return h.m({ title: '页面标题', tab: 'home'{{tabs}}, body: '' });

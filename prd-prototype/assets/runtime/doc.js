@@ -73,12 +73,27 @@
     var i = D.fnIndex(p, f.id);
     return i < 0 ? '×' : i + 1;
   };
-  /* 公共组件功能点的显示编号：按所在公共组件分组、只排除已移除项，与是否“只看本版变化”无关 */
-  D.sharedNo = function (f) {
+  /* 公共组件功能点的显示编号：同一端的所有未移除公共组件功能点连续排（A、B、C…），不按公共组件分组重新从 A 起。
+     排序：end 为 '*'（所有端）的组件在前，本端组件在后，所以同一个功能点在每个端的编号一致。
+     需求文档按组展示、查看器右栏平铺展示都用这一个编号；与是否“只看本版变化”无关。
+     end 不传时取功能点所在组件的 end（需求文档用）。 */
+  D.sharedList = function (end) {
+    var out = [];
+    [true, false].forEach(function (wild) {
+      W.sharedGroups.forEach(function (g) {
+        if ((g.end === '*') !== wild) return;
+        if (!wild && g.end !== end) return;
+        g.fns.forEach(function (f) { if (!D.removed(f)) out.push(f); });
+      });
+    });
+    return out;
+  };
+  D.sharedNo = function (f, end) {
     if (!f || D.removed(f)) return '×';
     var g = W.sharedGroups.find(function (x) { return x.fns.indexOf(f) >= 0; });
     if (!g) return '×';
-    return D.letter(g.fns.filter(function (x) { return !D.removed(x); }).indexOf(f));
+    var i = D.sharedList(end || g.end).indexOf(f);
+    return i < 0 ? '×' : D.letter(i);
   };
   /* 未移除的核心流程：编号（①②…）按它连续排 */
   D.activeFlows = function () { return (W.P.flows || []).filter(function (f) { return !D.removed(f); }); };
@@ -371,6 +386,8 @@
 
     /* 公共组件 */
     var groups = W.sharedGroups.filter(function (g) { return g.fns.some(function (f) { return only ? D.fnChanged(f, ver) : !D.removed(f); }); });
+    /* 与 D.sharedNo 的排序一致：所有端通用（end: '*'）的组件在前，保证字母顺序和阅读顺序一致 */
+    groups = groups.filter(function (g) { return g.end === '*'; }).concat(groups.filter(function (g) { return g.end !== '*'; }));
     if (groups.length) {
       chapter('公共组件');
       groups.forEach(function (g) {
@@ -769,7 +786,7 @@
       (fl.steps || []).forEach(function (st) {
         var sp = W.pages[st.p];
         if (!sp || D.removed(sp)) return;
-        var seen = statesOf(sp), sid = st.st || '';
+        var seen = statesOf(sp), sid = W.stOf(sp.id, st.st);
         (sp.fns || []).forEach(function (f) {
           if (D.removed(f) || f.ui === false) return;
           if (seen && sid && (seen[f.id] || []).indexOf(sid) < 0) return;
