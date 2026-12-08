@@ -38,7 +38,12 @@ export const HINTS = {
   IMG_SRC: '需求文字里的图片改为 data:image/...;base64 内嵌。',
   TEXT: '需求文字里有乱码或占位文字（TODO、待补充等），改成真实内容或标 [待确认]。',
   GAP: '需求里写了“原型未体现”，但原型中找到了该元素。',
-  AC: '验收条件 ac 写成 { pre, act, expect }：act（用户操作）和 expect（预期结果）各写一句完整的话；不写 ac 可以删掉。',
+  AC: '验收条件 ac 写成 { pre, act, expect }，一个功能点有多条时写成对象数组（不能是空数组）：act（用户操作）和 expect（预期结果）各写一句完整的话。',
+  AC_MISSING: '核心流程里的每个功能点都要写 ac，没被流程覆盖的页面至少 1 个功能点写 ac；多条验收条件写成数组。原型阶段只提醒。',
+  AC_VAGUE: 'ac.expect 只写了“正常、合理、有效”之类的模糊词：改成测试能直接判断的结果，如提示“…”、列表显示 3 行、按钮置灰、跳转到 #/xxx。',
+  CLARIFY_REF: 'src 或需求文字里写了“澄清 Qn”，但 product.clarify 没有这个编号：补记录，或改成真实编号。',
+  CLARIFY_LANDED: 'clarify 里的 landed 要写成已存在的落点：页面ID、页面ID/功能点ID、P.rules、P.dict、P.scope.out、S:端ID/功能点ID，可写数组。',
+  FLOW_WALK: '完整需求模式下，tip 点名的按钮点过去到的页面状态和流程写的不一样：检查按钮的 go / st 与流程步骤是否一致，或跳过了中间一步。',
   SCOPE_FILE: 'prd/scope.json 格式不对。修正为合法 JSON（pages / states / fns 为字符串数组），或删除该文件后重新确认范围。',
   SINGLE_FILE: '交付文件不能引用外部或相对资源。',
   HOST_NET: '网络脚本或样式断网后会失效：改为本地文件。托管原型确需联网的，在该端写 online: true 显式放行。'

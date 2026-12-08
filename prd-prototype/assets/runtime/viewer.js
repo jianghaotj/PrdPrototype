@@ -155,7 +155,7 @@
       var n = (W.order[e.id] || []).length;
       out.push({ id: e.id, name: e.name, sub: (e.device === 'mobile' ? '手机原型' : 'PC 原型') + ' · ' + n + ' 个页面', ic: e.device === 'mobile' ? '机' : '屏', sep: out.length && !out[out.length - 1].end, end: true });
     });
-    if ((P.flows || []).length) out.push({ id: 'flow', name: '核心流程', sub: P.flows.length + ' 条流程逐步演示', ic: '流', sep: true });
+    if (D.activeFlows().length) out.push({ id: 'flow', name: '核心流程', sub: D.activeFlows().length + ' 条流程逐步演示', ic: '流', sep: true });
     return out;
   }
   function vswHTML() {
@@ -225,11 +225,15 @@
       badge = '<span class="audit-badge ' + (a.ok ? 'ok' : 'bad') + '" style="cursor:default" title="构建检查时间：' + D.localTime(a.at) + '">' + (a.ok ? '原型阶段 · 结构检查通过' : '原型阶段 · 检查未通过') + (a.needOnline ? ' · 需联网' : '') + '</span>';
     } else if (a) {
       var st0 = D.stats();
+      var ws = D.warnSummary(a.warns);
       var parts = [];
+      if (a.ok && ws.total) parts.push('提醒 ' + ws.total + ' 条');
       if (st0.pending) parts.push('待确认 ' + st0.pending);
       if (st0.assumed) parts.push('AI 假设 ' + st0.assumed);
       if (a.needOnline) parts.unshift('需联网');
-      badge = '<a class="audit-badge ' + (a.ok ? 'ok' : 'bad') + '" href="#/doc" title="构建检查时间：' + D.localTime(a.at) + '">' + (a.ok ? '结构检查通过' : '检查未通过') + (parts.length ? ' · ' + parts.join(' · ') : '') + '</a>';
+      /* 有质量提醒时用橙色徽标（.warn），其余保持绿色 */
+      var bcls = !a.ok ? 'bad' : ws.total ? 'warn' : 'ok';
+      badge = '<a class="audit-badge ' + bcls + '" href="#/doc" title="构建检查时间：' + D.localTime(a.at) + (ws.total ? '；提醒：' + h.esc(ws.text) : '') + '">' + (a.ok ? '结构检查通过' : '检查未通过') + (parts.length ? ' · ' + parts.join(' · ') : '') + '</a>';
     }
     $('#top').innerHTML = '<a class="brand" data-tab="doc"><span class="brand-m">' + h.esc((P.name || '原')[0]) + '</span><span class="t">' + h.esc(P.name || '') + '</span><small>' + h.esc([D.cur(), P.date, P.fidelity || '低保真'].filter(Boolean).join(' · ')) + '</small></a>' +
       vswHTML() +
@@ -543,7 +547,7 @@
       var st = D.status(x.f);
       var cls = 'fdot' + (st !== 'confirmed' ? ' st-' + st : '') + (c && (only || D.multiRelease()) ? ' v-' + (c.type === 'added' ? 'add' : 'mod') : '') + (ui.sel === x.f.id ? ' on' : '');
       var key = (x.shared ? 'S:' : '') + x.f.id;
-      html += '<span class="' + cls + '" data-fdot="' + h.esc(key) + '" style="left:' + px.toFixed(1) + 'px;top:' + py.toFixed(1) + 'px" title="' + h.esc(x.f.name) + '">' + (x.shared ? D.letter(x.i) : x.i + 1) + '</span>';
+      html += '<span class="' + cls + '" data-fdot="' + h.esc(key) + '" style="left:' + px.toFixed(1) + 'px;top:' + py.toFixed(1) + 'px" title="' + h.esc(x.f.name) + '">' + (x.shared ? D.sharedNo(x.f) : D.fnNo(ui.cur.p, x.f)) + '</span>';
     });
     /* 托管原型里“有但不纳入本次需求”的元素：虚线框出，每条规则最多标 3 处，避免评审误以为要做 */
     if (hosted && ui.cur) {
@@ -828,7 +832,7 @@
     var L = $('#left');
     if (tab === 'flow' || flow) {
       var cur = flow ? flow.id : null, ci = r && r.q ? +r.q.i || 0 : 0;
-      L.innerHTML = '<div class="nv-head">点击流程开始演示；演示中直接点画板里的按钮也会前进，键盘 ← → 切换步骤。</div>' + (W.P.flows || []).map(function (f, fi) {
+      L.innerHTML = '<div class="nv-head">点击流程开始演示；演示中直接点画板里的按钮也会前进，键盘 ← → 切换步骤。</div>' + D.activeFlows().map(function (f, fi) {
         var on = f.id === cur;
         var steps = on ? '<div class="fl-s">' + f.steps.map(function (s, i) {
           var pg = W.pages[s.p];
@@ -852,12 +856,12 @@
   }
 
   /* ---------- 右侧需求面板 ---------- */
-  function cardHTML(f, i, p, states, shared) {
+  function cardHTML(f, p, states, shared) {
     var key = (shared ? 'S:' : '') + f.id;
     var st = D.status(f);
     var removed = D.removed(f);
     var visible = fnVisibleForRole(f, ui.role);
-    var n = shared ? D.letter(i) : i + 1;
+    var n = shared ? D.sharedNo(f) : D.fnNo(p, f);
     return '<div class="fc' + (removed ? ' removed fold' : !visible ? ' hidden-role' : '') + '" data-fid="' + h.esc(key) + '" data-fn="' + h.esc(f.id) + '" style="' + (!visible ? 'display:none' : '') + '"><div class="fc-h" data-fc="' + h.esc(key) + '"><span class="n' + (shared ? ' sh' : st !== 'confirmed' ? ' st-' + st : '') + '">' + n + '</span><b>' + h.esc(f.name) + '<span class="fid">' + h.esc(f.id) + '</span> ' + D.badgeHTML(f, D.multiRelease() ? D.cur() : '__none__') + (f.ui === false ? '<span class="bdg ui">无界面</span>' : '') + '</b>' + cmtBtnHTML(key) + '</div>' +
       '<div class="fc-b">' + D.fnBodyHTML(f, p, { states: states, ver: D.multiRelease() ? D.cur() : '__none__', showRemoved: chgOn() }) + '</div></div>';
   }
@@ -883,7 +887,7 @@
     var fns = p.fns.filter(function (f) { return only || !D.removed(f); });
     var cnt = only ? fns.filter(function (f) { return D.fnChanged(f); }).length : fns.length;
     s += '<div class="np-sec"><h3>功能点<span class="r"><span>' + (only ? '本版变化 ' : '') + cnt + ' 个</span><span class="mini-sw' + (document.body.classList.contains('no-dots') ? '' : ' on') + '" data-tool="dots" title="显示或隐藏标注圆点"><i></i>圆点</span></span></h3>';
-    s += fns.length ? fns.map(function (f) { return cardHTML(f, p.fns.indexOf(f), p, fs[f.id], false); }).join('') : '<p class="hintline">本页没有功能点。</p>';
+    s += fns.length ? fns.map(function (f) { return cardHTML(f, p, fs[f.id], false); }).join('') : '<p class="hintline">本页没有功能点。</p>';
     s += '<div class="legend"><span><i></i>已确认</span><span><i class="p"></i>待确认</span><span><i class="a"></i>AI 假设</span>' + (D.multiRelease() ? '<span><i class="add"></i>本版新增</span><span><i class="mod"></i>本版修改</span>' : '') + '</div></div>';
     var pr = D.items(p.rules).filter(function (x) { return only ? D.chg(x) : !D.removed(x); });
     if (pr.length) s += '<div class="np-sec"><h3>页面规则</h3><ul>' + pr.map(function (x) { return '<li>' + md.inline(x.text) + D.badgeHTML(x, D.multiRelease() ? D.cur() : '__none__') + '</li>'; }).join('') + '</ul></div>';
@@ -899,7 +903,7 @@
     var shared = W.sharedFns(p.end);
     if (shared.length) {
       s += '<div class="np-sec"><h3>公共组件<span class="r"><span class="mini-sw' + (pref('sharedDots') ? ' on' : '') + '" data-tool="sdots" title="在画板上显示公共组件的标注"><i></i>圆点</span></span></h3>' +
-        shared.filter(function (x) { return only || !D.removed(x.fn); }).map(function (x, i) { var c = cardHTML(x.fn, i, null, null, true); return only && D.fnChanged(x.fn) ? c : c.replace('class="fc', 'class="fc fold'); }).join('') + '</div>';
+        shared.filter(function (x) { return only || !D.removed(x.fn); }).map(function (x) { var c = cardHTML(x.fn, null, null, true); return only && D.fnChanged(x.fn) ? c : c.replace('class="fc', 'class="fc fold'); }).join('') + '</div>';
     }
     s += '<a class="tolink" href="#/doc/d-pg-' + h.esc(p.id) + '">在需求文档中查看本页 →</a></div>';
     $('#right').innerHTML = s;
@@ -963,7 +967,7 @@
     ui.docKey = '';
     renderLeft('flow', r, null);
     if (!ui.proto) $('#right').innerHTML = '<div class="np"><h2>核心流程</h2><p class="goal">从左侧选择一条流程。演示中可以直接点击画板里的按钮前进，也可以使用底部的“上一步／下一步”。</p></div>';
-    $('#stage-in').innerHTML = '<div class="doc"><h1>核心流程演示</h1><p>共 ' + (W.P.flows || []).length + ' 条流程。</p>' + (W.P.flows || []).map(function (f, fi) {
+    $('#stage-in').innerHTML = '<div class="doc"><h1>核心流程演示</h1><p>共 ' + D.activeFlows().length + ' 条流程。</p>' + D.activeFlows().map(function (f, fi) {
       return '<h3>' + D.num(fi) + ' ' + h.esc(f.name) + '</h3>' + (f.desc ? '<p>' + W.md.inline(f.desc) + '</p>' : '') + '<p><a href="#" data-step="' + h.esc(f.id) + '|0">▶ 开始演示（' + f.steps.length + ' 步）</a></p>';
     }).join('') + '</div>';
     $('#flowbar').innerHTML = '';
@@ -979,6 +983,7 @@
     }
     var cells = [['页面', st.pages], ['页面状态', st.states], ['功能点', st.fns], ['字段', st.fields], ['待确认', st.pending], ['AI 假设', st.assumed]];
     if (D.multiRelease()) cells.push([st.release + ' 变化', st.changes]);
+    if (st.acTotal) cells.push(['AC 覆盖率', st.acCovered + '/' + st.acTotal]);
     if (a) cells.push(['交互元素覆盖', a.stats.interactive ? Math.round(a.stats.covered / a.stats.interactive * 100) + '%' : '—']);
     if (a && a.needOnline) cells.push(['交付条件', '需联网']);
     return '<div class="stats">' + cells.map(function (c) { return '<div><b>' + c[1] + '</b><span>' + c[0] + '</span></div>'; }).join('') + '</div>';
@@ -1016,7 +1021,7 @@
   function renderDocRight() {
     var st = D.stats(), a = W.audit, pend = D.pendingList();
     var s = '<div class="np"><h2>评审摘要</h2><p class="goal">' + h.esc(W.P.name) + ' · ' + h.esc(st.release) + '</p>' +
-      '<div class="np-sec"><div class="sum-k"><div><b>' + st.pages + '</b><span>页面</span></div><div><b>' + st.fns + '</b><span>功能点</span></div><div><b>' + st.pending + '</b><span>待确认</span></div><div><b>' + st.assumed + '</b><span>AI 假设</span></div></div></div>';
+      '<div class="np-sec"><div class="sum-k"><div><b>' + st.pages + '</b><span>页面</span></div><div><b>' + st.fns + '</b><span>功能点</span></div><div><b>' + st.pending + '</b><span>待确认</span></div><div><b>' + st.assumed + '</b><span>AI 假设</span></div>' + (st.acTotal ? '<div><b>' + st.acCovered + '/' + st.acTotal + '</b><span>AC 覆盖率</span></div>' : '') + '</div></div>';
     if (a) {
       s += '<div class="np-sec"><h3>结构检查<span>' + h.esc(D.localTime(a.at)) + '</span></h3>' +
         '<div class="issue ' + (a.ok ? '' : 'e') + '">' + (a.ok ? '通过：原型中 ' + a.stats.interactive + ' 个可交互元素全部对应到需求功能点' + (a.stats.ignored ? '（另有 ' + a.stats.ignored + ' 个标为不纳入本次需求）' : '') + '，需求中的功能点全部在原型中出现' + (st.gaps ? '或已标注“原型未体现”' : '') + '。' : '未通过：' + a.errors.length + ' 个问题') + (a.needOnline ? '本原型标为“需联网”，交付后需联网才能完整使用。' : '') + '</div>' +
@@ -1030,7 +1035,7 @@
       '<li>顶部<b>切换</b>下拉框选择需求文档、各端原型或核心流程，左侧目录选页面；右侧是本页需求，切换页面状态看不同情况</li>' +
       '<li>画板上的<b>编号圆点</b>对应右侧功能点，点击互相定位；按 <kbd>N</kbd> 显示或隐藏</li>' +
       '<li>按 <kbd>H</kbd> 显示所有可点击区域；画板里的按钮可以直接点</li>' +
-      ((W.P.flows || []).length ? '<li>“核心流程”逐步演示，键盘 ← → 切换步骤</li>' : '') +
+      (D.activeFlows().length ? '<li>“核心流程”逐步演示，键盘 ← → 切换步骤</li>' : '') +
       '<li>本文档可导出 Markdown，内容与原型同源</li></ul></div>';
     if (pend.length) {
       s += '<div class="np-sec"><h3>待确认与 AI 假设<span>' + pend.length + ' 条</span></h3><div class="pend-l">' + pend.slice(0, 60).map(function (x) {

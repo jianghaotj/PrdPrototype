@@ -17,7 +17,7 @@ const SKILL = path.resolve(here, '..');
 const RT = path.join(SKILL, 'assets', 'runtime');
 const VENDOR = path.join(SKILL, 'assets', 'vendor');
 /* 技能版本：写进交付文件的 <meta name="generator">，与 CHANGELOG、README 同步 */
-export const SKILL_VERSION = '1.5.0';
+export const SKILL_VERSION = '1.6.0';
 
 function die(msg, code = 2) { console.error('✗ ' + msg); process.exit(code); }
 function parseArgs(argv) {
@@ -412,18 +412,9 @@ export async function build(input, opts = {}) {
     jsErrors = page.errors.slice();
     netReqs = page.requests.slice();
     summarize();
-    /* 最终报告（含“需联网”等）同步回页面，导出内容与交付 HTML 用同一份 */
+    /* 结构检查通过后，按核心流程真点一遍：see 没看到是错误；完整需求模式下精确点名的按钮到错了地方也是错误，其余不一致只提醒。
+       走查先于导出：走查产生的提醒要计入需求文档统计行。走查时页面抛出的脚本错误照常算 JS 错误 */
     await page.evaluate('W.audit = ' + escJson(report) + '; 1');
-    if (opts.md) markdown = await page.evaluate('W.doc.markdown({ html: false })');
-    if (opts.csv || opts.exportPack) {
-      csvSheets = JSON.parse(await page.evaluate('JSON.stringify(W.doc.csvSheets())'));
-      csvRows = JSON.parse(await page.evaluate('JSON.stringify(W.doc.csvRows())'));
-      pageList = JSON.parse(await page.evaluate('JSON.stringify((W.P.ends || []).reduce(function (a, e) { return a.concat(W.order[e.id] || []); }, []).map(function (id) { var p = W.pages[id]; return { id: id, title: p.title || "", st: p.states[0] ? p.states[0].id : "" }; }))'));
-    }
-    /* 导出过程中新出现的浏览器错误 */
-    page.errors.slice(jsErrors.length).forEach(addJsErr);
-    /* 按核心流程真点一遍（结构检查通过后才走，避免同一个问题报两遍）：see 没看到是错误，其余不一致只提醒。
-       走查时页面抛出的脚本错误照常算 JS 错误 */
     if (report.errors.length === 0 && Array.isArray(cfg.flows) && cfg.flows.length) {
       const before = page.errors.length;
       /* --scope-baseline 的第二次构建：流程和页面没变，复用第一次的走查结果，不再点一遍 */
@@ -432,11 +423,32 @@ export async function build(input, opts = {}) {
       w.errors.forEach((e) => report.errors.push(e));
       w.warns.forEach((e) => report.warns.push(e));
       page.errors.slice(before).forEach((m) => addJsErr('按核心流程走查时：' + m));
+      jsErrors = page.errors.slice();
       report.stats.flowWalk = w.stats;
     }
     report.ok = report.errors.length === 0;
     report.stats.errors = report.errors.length;
     report.stats.warns = report.warns.length;
+    /* 质量提醒汇总（口径同顶栏徽标、需求文档统计行：信息类 IGNORED / ONLINE 和原型阶段降级的不计入），分类名由运行时 doc.js 提供 */
+    const syncReport = async () => {
+      report.warnSummary = JSON.parse(await page.evaluate('JSON.stringify(W.doc.warnSummary(' + escJson(report.warns) + '))'));
+      /* 最终报告（含“需联网”、走查结果等）同步回页面，导出内容与交付 HTML 用同一份 */
+      await page.evaluate('W.audit = ' + escJson(report) + '; 1');
+    };
+    await syncReport();
+    if (opts.md) markdown = await page.evaluate('W.doc.markdown({ html: false })');
+    if (opts.csv || opts.exportPack) {
+      csvSheets = JSON.parse(await page.evaluate('JSON.stringify(W.doc.csvSheets())'));
+      csvRows = JSON.parse(await page.evaluate('JSON.stringify(W.doc.csvRows())'));
+      pageList = JSON.parse(await page.evaluate('JSON.stringify((W.P.ends || []).reduce(function (a, e) { return a.concat(W.order[e.id] || []); }, []).map(function (id) { var p = W.pages[id]; return { id: id, title: p.title || "", st: p.states[0] ? p.states[0].id : "" }; }))'));
+    }
+    /* 导出过程中新出现的浏览器错误 */
+    page.errors.slice(jsErrors.length).forEach(addJsErr);
+    report.ok = report.errors.length === 0;
+    report.stats.errors = report.errors.length;
+    report.stats.warns = report.warns.length;
+    /* 导出阶段的 addJsErr 可能又追加了 RES 提醒：重算汇总，让命令行、--json 与交付 HTML 的徽标口径一致 */
+    report.warnSummary = JSON.parse(await page.evaluate('JSON.stringify(W.doc.warnSummary(' + escJson(report.warns) + '))'));
     await page.close();
   } finally {
     await browser.close();
@@ -585,7 +597,7 @@ function printReport(r) {
   const proto = r.report.stage === 'prototype';
   console.log((proto ? '原型构建（原型阶段）：' : '原型需求构建：') + r.name + ' ' + r.release);
   console.log('  页面 ' + s.pages + ' · 状态 ' + s.states + ' · 功能点 ' + s.fns + ' · 字段 ' + s.fields + ' · 渲染 ' + s.renders + ' 次 · 交互元素 ' + s.interactive + '（归属到功能点 ' + cov + (s.ignored ? '；另有 ' + s.ignored + ' 个按 ignore 不纳入' : '') + '）');
-  console.log('  待确认 ' + s.pending + ' · AI 假设 ' + s.assumed + (s.gaps ? ' · 原型未体现 ' + s.gaps : '') + (s.changes ? ' · 本版变化 ' + s.changes : ''));
+  console.log('  待确认 ' + s.pending + ' · AI 假设 ' + s.assumed + (s.gaps ? ' · 原型未体现 ' + s.gaps : '') + (s.changes ? ' · 本版变化 ' + s.changes : '') + (s.acTotal ? ' · AC 覆盖率 ' + s.acCovered + '/' + s.acTotal : ''));
   if (s.flowWalk) {
     const fw = s.flowWalk;
     console.log('  按核心流程走查：' + fw.flows + ' 条流程 ' + fw.steps + ' 步，真点 ' + fw.clicked + ' 步' + (fw.jumped ? '，' + fw.jumped + ' 步按流程直接到达' : '') + ' · ' + seeLine(fw));
@@ -606,8 +618,9 @@ function printReport(r) {
       '\n  以后要换成模型自拟的高保真样式，按 references/hifi.md 改写即可；不需要时可以删掉，回到线框样式（删 theme-kit.js 前先确认页面没有调用它新增的组件，如 h.pager）。');
   }
   const softWarns = r.report.warns.filter((w) => w.soft);
-  const walkWarns = r.report.warns.filter((w) => w.code === 'FLOW_WALK');
-  const hardWarns = r.report.warns.filter((w) => !w.soft && w.code !== 'FLOW_WALK');
+  const isWalk = (w) => w.code === 'FLOW_WALK' || w.code === 'FLOW_DIFF';
+  const walkWarns = r.report.warns.filter(isWalk);
+  const hardWarns = r.report.warns.filter((w) => !w.soft && !isWalk(w));
   if (softWarns.length) {
     const byCode = {};
     softWarns.forEach((w) => { byCode[w.code] = (byCode[w.code] || 0) + 1; });
@@ -625,6 +638,8 @@ function printReport(r) {
   }
   if (r.ok) {
     console.log('\n✓ 结构检查通过，已生成：' + r.file + '（' + Math.round(r.size / 1024) + ' KB）');
+    const ws = r.report.warnSummary;
+    if (ws && ws.total) console.log('  ⚠ 含 ' + ws.total + ' 条提醒：' + ws.text);
     if (r.mdFile) console.log('  Markdown：' + r.mdFile);
     if (r.archived) console.log('  上一版已归档：' + r.archived);
     if (r.csvFiles) console.log('  CSV：' + r.csvFiles.map((f) => path.basename(f)).join('、'));
@@ -649,15 +664,15 @@ const USAGE = `用法：node scripts/build.mjs <项目目录> [选项]
                     首次建基线由 Agent 按确认的范围清单手写 prd/scope.json（格式见 references/spec-format.md）
   --confirmed-at 日期  配合 --scope-baseline，记录用户确认范围的日期（YYYY-MM-DD，默认今天）
 检查未通过时不更新交付文件，在 .prd-build/ 留下 failed 版本供排查。
-结构检查通过后，按 product.flows 在浏览器里真点一遍：步骤写了 see 却没看到、或这一步没真点到时阻止交付（FLOW_SEE），
-其余对不上的地方只提醒（FLOW_WALK）。交付前再用 snap.mjs --flows 逐步截图看一遍。`;
+结构检查通过后，按 product.flows 在浏览器里真点一遍：步骤写了 see 却没看到、或这一步没真点到时阻止交付（FLOW_SEE）；
+完整需求模式下精确点名的按钮到错了页面状态也阻止交付（FLOW_WALK），宽松匹配的按钮、画面文字对不上（FLOW_DIFF）和原型阶段只提醒。交付前再用 snap.mjs --flows 逐步截图看一遍。`;
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--help') || process.argv.includes('-h')) { console.log(USAGE); process.exit(0); }
   const o = parseArgs(process.argv.slice(2));
   if (!o._[0]) die(USAGE);
   build(o._[0], o).then((r) => {
     if (r.draft) { console.log('草稿（未检查，不可交付）：' + r.file); return; }
-    if (o.json) console.log(JSON.stringify({ ok: r.ok, file: r.file || null, failed: r.failed || null, errors: r.report.errors, warns: r.report.warns, stats: r.report.stats, ...(r.report.stage ? { stage: r.report.stage } : {}), csv: r.csvFiles || null, pack: r.pack ? r.pack.dir : null }, null, 1));
+    if (o.json) console.log(JSON.stringify({ ok: r.ok, file: r.file || null, failed: r.failed || null, errors: r.report.errors, warns: r.report.warns, warnSummary: r.report.warnSummary || null, stats: r.report.stats, ...(r.report.stage ? { stage: r.report.stage } : {}), csv: r.csvFiles || null, pack: r.pack ? r.pack.dir : null }, null, 1));
     else if (o.quiet) printQuiet(r);
     else printReport(r);
     process.exit(r.ok ? 0 : 1);

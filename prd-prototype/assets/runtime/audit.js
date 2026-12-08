@@ -53,6 +53,35 @@
   }
   function fieldKeys(f) { return (f.fields || []).map(function (x) { return x.key; }).filter(Boolean); }
 
+  /* ---------- 模糊表述检测（完整需求模式） ----------
+     只认“纯模糊词 + 没有任何具体锚点”：写了引号文案、数字、比较符、路由、枚举值或明确的状态变化，就不算模糊。
+     “显示、出现、弹窗、提示”不算锚点：它们只说了有反应，没说反应是什么。 */
+  var VAGUE_WORDS = /合理|适当|恰当|合适|妥善|正常|正确|有效|及时|尽快|尽量|尽可能|友好|良好|必要时|酌情|视情况|根据需要|较快|流畅|美观/;
+  /* 业务里的专有复合词，含“正确、有效、正常、合理”但不是模糊说法 */
+  var VAGUE_SAFE = /正确答案|正确率|正确数|正确题|正确选项|有效期|有效时长|有效时间|有效天数|有效证件|有效身份|有效账号|有效订单|有效记录|有效作答|有效分|正常状态|正常营业|正常价|合理性校验/g;
+  var LITERAL = /“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|‘[^’]*’|《[^》]*》|`[^`]*`/g;
+  var ANCHOR_QUOTE = /“[^”]+”|"[^"]+"|「[^」]+」|『[^』]+』|《[^》]+》|`[^`]+`/;
+  var ANCHOR_NUM = /\d|[一二两三四五六七八九十百千万]+\s*(?:个|天|秒|分钟|小时|次|条|位|项|页|级|行|字|倍)/;
+  var ANCHOR_CMP = /[≥≤><=]|大于|小于|不超过|不少于|至少|至多|不低于|不高于|以内|以上|以下|超过|不足/;
+  var ANCHOR_ROUTE = /#\/[\w\/-]+|\b[A-Z]{1,3}\d{2,}\b|(?:^|\s)\/[a-z][\w\/-]+|https?:\/\//;
+  var ANCHOR_STATE = /启用|禁用|不可点|置灰|勾选|选中|升序|倒序|降序|\btrue\b|\bfalse\b/i;
+  function isMarkedPending(x) { return D.status(x) === 'pending'; }
+  /* 返回命中的模糊词；有具体锚点或没有模糊词时返回 null。enums：当前可用的枚举值（字段 options） */
+  function vagueHit(text, enums) {
+    if (typeof text !== 'string' || !text.trim()) return null;
+    var t = text.replace(/\[(?:待确认|AI\s*假设|AI)\]/g, '');
+    var bare = t.replace(LITERAL, '').replace(VAGUE_SAFE, '');
+    var m = VAGUE_WORDS.exec(bare);
+    if (!m) return null;
+    if (ANCHOR_QUOTE.test(t) || ANCHOR_NUM.test(t) || ANCHOR_CMP.test(t) || ANCHOR_ROUTE.test(t) || ANCHOR_STATE.test(t)) return null;
+    if ((enums || []).some(function (v) { v = String(v); return v.length >= 2 && t.indexOf(v) >= 0; })) return null;
+    return m[0];
+  }
+  function enumsOf(opts) { return Array.isArray(opts) ? opts : typeof opts === 'string' ? opts.split(/[、,，/|]/).map(function (x) { return x.trim(); }) : []; }
+  /* “进行态”词：长链路状态，需要有失败、中断、重试一类的出路 */
+  var PROGRESS = /(?:提交|上传|下载|加载|处理|支付|导入|导出|生成|同步|发送|执行|识别|转码|解析|排队|计算|校验|保存|创建|传输|批改|打包|转换)中|进行中/;
+  var RECOVER = /失败|超时|重试|取消|中断|断网|异常|恢复|回滚|撤销|终止|出错|错误|网络|重新/;
+
   W.runAudit = async function (opts) {
     opts = opts || {};
     var R = { errors: [], warns: [], fnStates: {}, links: {}, behave: {}, interactive: 0, covered: 0, renders: 0, ignored: 0, dialogs: [] };
@@ -102,6 +131,7 @@
       });
     }
     D.items(P.rules).forEach(function (r, i) { checkChanges(r, '全局规则 ' + (i + 1)); });
+    if (!PROTO) vagueRules(P.rules, '全局');
     D.items(P.goals).forEach(function (r, i) { checkChanges(r, '建设目标 ' + (i + 1)); });
     D.items(P.scope && P.scope.out).forEach(function (r, i) { checkChanges(r, '本期不做 ' + (i + 1)); });
     D.items(P.nfr).forEach(function (r, i) { checkChanges(r, '非功能要求 ' + (i + 1)); });
@@ -118,7 +148,9 @@
       field: 'key name type required def options rule status statusNote changes',
       product: 'id name date fidelity version current releases background goals scope roles ends groups rules nfr dict flows sections todo demo scenarios clarify out demoNote outOfScope stage',
       flow: 'id name ends preset set desc steps changes',
-      step: 'p st tip label set see'
+      step: 'p st tip label set see',
+      clarify: 'no q a by landed',
+      ac: 'pre act expect'
     };
     function unknown(obj, kind, where) {
       if (!obj || typeof obj !== 'object') return;
@@ -150,6 +182,13 @@
       g.fns.forEach(function (f) { var k = g.end + ':' + f.id; if (sharedIds[k]) E('FN_DUP', '公共组件功能点 ID 重复：' + f.id); sharedIds[k] = 1; idChars(f.id, '公共组件「' + (g.title || g.id) + '」的功能点 ID'); });
     });
     (P.flows || []).forEach(function (f) { idChars(f.id, '流程 ID'); });
+    function vagueRules(list, where) {
+      D.items(list).forEach(function (r, i) {
+        if (D.removed(r) || isMarkedPending(r) || typeof r.text !== 'string') return;
+        var vh = vagueHit(r.text, []);
+        if (vh) Wn('VAGUE_TEXT', where + ' 规则 ' + (i + 1) + ' 含模糊表述「' + vh + '」：' + r.text.slice(0, 40) + '。写成可验证的口径（数字、文案、状态）');
+      });
+    }
     function checkFn(f, p, where) {
       var w = where + ' · 功能点「' + (f.name || f.id) + '」';
       if (!f.id) E('FN', where + '：有功能点缺少 id');
@@ -161,15 +200,34 @@
       var st = f.status;
       if (st && ['pending', 'assumed', 'confirmed'].indexOf(st) < 0) E('FN_SRC', w + ' 的 status 只能是 confirmed / pending / assumed');
       if (!f.src && st !== 'pending' && st !== 'assumed') M('FN_SRC', w + ' 没有来源 src；有依据就写来源（如“需求材料 §2”“澄清 Q3”），没有依据就标 status: "assumed"（AI 假设）或 "pending"（待确认）');
-      /* 验收条件 ac（可选）：写了就必须有用户操作和预期结果 */
+      /* 验收条件 ac（可选）：单个对象或非空数组；每条都必须有用户操作和预期结果 */
       if (f.ac != null) {
-        if (typeof f.ac !== 'object' || Array.isArray(f.ac)) E('AC', w + ' 的 ac 要写成对象 { pre, act, expect }（前置条件、用户操作、预期结果）');
-        else {
-          if (f.ac.pre != null && typeof f.ac.pre !== 'string') E('AC', w + ' 的 ac.pre（前置条件）要写成文字');
-          if (!f.ac.act || typeof f.ac.act !== 'string' || f.ac.act.replace(/\s/g, '').length < 4) E('AC', w + ' 的 ac 缺少 act（用户操作），要写成一句完整的话');
-          if (!f.ac.expect || typeof f.ac.expect !== 'string' || f.ac.expect.replace(/\s/g, '').length < 4) E('AC', w + ' 的 ac 缺少 expect（预期结果），要写成一句完整的话');
-          Object.keys(f.ac).forEach(function (k) { if (['pre', 'act', 'expect'].indexOf(k) < 0) Wn('UNKNOWN_KEY', w + ' 的 ac 有未识别的字段「' + k + '」（可用：pre、act、expect）'); });
-        }
+        var acs = Array.isArray(f.ac) ? f.ac : [f.ac];
+        if (Array.isArray(f.ac) && !f.ac.length) E('AC', w + ' 的 ac 是空数组：至少写一条 { pre, act, expect }，不写验收条件就删掉 ac');
+        acs.forEach(function (a, ai) {
+          var aw = w + ' 的 ac' + (Array.isArray(f.ac) ? ' 第 ' + (ai + 1) + ' 条' : '');
+          if (!a || typeof a !== 'object' || Array.isArray(a)) { E('AC', aw + ' 要写成对象 { pre, act, expect }（前置条件、用户操作、预期结果），多条写成对象数组'); return; }
+          if (a.pre != null && typeof a.pre !== 'string') E('AC', aw + '.pre（前置条件）要写成文字');
+          if (!a.act || typeof a.act !== 'string' || a.act.replace(/\s/g, '').length < 4) E('AC', aw + ' 缺少 act（用户操作），要写成一句完整的话');
+          if (!a.expect || typeof a.expect !== 'string' || a.expect.replace(/\s/g, '').length < 4) E('AC', aw + ' 缺少 expect（预期结果），要写成一句完整的话');
+          unknown(a, 'ac', aw);
+          /* 模糊词：expect 只有“正常、合理”之类、没有任何具体结果，测试没法据此判断，阻止交付 */
+          if (!PROTO && !(p && D.removed(p)) && typeof a.expect === 'string' && !isMarkedPending(f) && !/\[待确认\]/.test(a.expect)) {
+            var enumsAc = [];
+            (f.fields || []).forEach(function (x) { enumsAc = enumsAc.concat(enumsOf(x.options)); });
+            var vh = vagueHit(a.expect, enumsAc);
+            if (vh) E('AC_VAGUE', aw + ' 的预期结果「' + a.expect.slice(0, 40) + (a.expect.length > 40 ? '…' : '') + '」只有模糊表述（「' + vh + '」），没有具体的文案、数字、状态或路由。改成测试能直接判断的结果，如提示“…”、列表显示 3 行、按钮置灰');
+          }
+        });
+      }
+      /* 规则里的模糊表述：只提醒（已移除页面下的功能点整体跳过） */
+      if (!PROTO && !(p && D.removed(p))) {
+        (f.fields || []).forEach(function (x) {
+          if (D.removed(x) || isMarkedPending(x) || typeof x.rule !== 'string') return;
+          var vh = vagueHit(x.rule, enumsOf(x.options));
+          if (vh) Wn('VAGUE_TEXT', w + ' 的字段「' + (x.name || x.key || '?') + '」规则含模糊表述「' + vh + '」：' + x.rule.slice(0, 40) + '。写成可验证的约束（长度、范围、格式、文案）');
+        });
+        vagueRules(f.rules, w);
       }
       (f.fields || []).forEach(function (x) {
         var fw = w + ' 的字段「' + (x.name || x.key || '?') + '」';
@@ -223,6 +281,7 @@
         checkFn(f, p, where);
       });
       D.items(p.rules).forEach(function (r, i) { checkChanges(r, where + ' 页面规则 ' + (i + 1)); });
+      if (!PROTO && !D.removed(p)) vagueRules(p.rules, where + ' 页面');
       checkChanges(p, where);
       if (W.host.isHosted(p)) {
         p.fns.forEach(function (f) { if (!f.sel && f.ui !== false && !f.gap && !D.removed(f)) E('HOST_SEL', where + ' · 功能点「' + f.name + '」是托管页面，需要 sel（CSS 选择器）绑定原型元素', where); });
@@ -254,6 +313,56 @@
     /* 有核心流程、一条 see 都没写：跨页的结果构建拦不住，只提醒一次（复核 r5 Q5） */
     if ((P.flows || []).length && !(P.flows || []).some(function (f) { return (f.steps || []).some(function (s) { return s.see != null; }); })) {
       Wn('SEE_MISSING', '核心流程（' + P.flows.length + ' 条）一条 see 都没写：做完一页回到另一页的结果（进度、完成标记、按钮），构建只核对到了哪个状态，内容对不对拦不住，只能靠 snap.mjs --flows 的截图人工看。建议在这类步骤写 see，如提交后回到详情 see: \'待审批\'');
+    }
+
+    /* 澄清结论追溯：引用的澄清编号必须存在；clarify[].landed 写的落点必须存在 */
+    (function clarifyCheck() {
+      var list = Array.isArray(P.clarify) ? P.clarify : [];
+      var nos = {};
+      list.forEach(function (c, i) {
+        unknown(c, 'clarify', '澄清记录 ' + (c && c.no || i + 1));
+        if (c && c.no) nos[String(c.no).trim()] = 1;
+      });
+      var refs = D.clarifyRefs(), miss = {}, missOrder = [];
+      refs.forEach(function (r) {
+        if (nos[r.no]) return;
+        if (!miss[r.no]) { miss[r.no] = []; missOrder.push(r.no); }
+        if (miss[r.no].indexOf(r.where) < 0) miss[r.no].push(r.where);
+      });
+      missOrder.forEach(function (no) {
+        M('CLARIFY_REF', '「澄清 ' + no + '」在 ' + miss[no].slice(0, 4).join('、') + (miss[no].length > 4 ? ' 等 ' + miss[no].length + ' 处' : '') + ' 被引用，但 product.clarify 里没有编号 ' + no + '。补上这条澄清记录，或把引用改成真实编号');
+      });
+      var info = D.clarifyInfo(), unlanded = [];
+      list.forEach(function (c) {
+        if (!c) return;
+        var no = String(c.no || '').trim() || '?';
+        if (c.landed != null) {
+          var arr = Array.isArray(c.landed) ? c.landed : [c.landed];
+          if (!arr.length || arr.some(function (x) { return typeof x !== 'string' || !x.trim(); })) E('CLARIFY_LANDED', '澄清 ' + no + ' 的 landed 要写成落点字符串或字符串数组，如 \'M02/submit\'、[\'M02\', \'P.rules\']');
+          else arr.forEach(function (x) { if (!D.resolveLanded(x).ok) E('CLARIFY_LANDED', '澄清 ' + no + ' 的 landed「' + x + '」找不到对应的页面、功能点或产品级位置（可写：页面ID、页面ID/功能点ID、P.rules、P.dict、P.scope.out、S:端ID/功能点ID）'); });
+        }
+        if (!PROTO && (c.by === '用户确认' || c.by === '采纳推荐') && !(info.byNo[no] || []).length && !info.manual(c).length) unlanded.push(no);
+      });
+      if (unlanded.length) Wn('CLARIFY_UNLANDED', '澄清 ' + unlanded.join('、') + ' 已有结论（用户确认或采纳推荐），但没有任何功能点、规则的 src 写“澄清 Qn”引用它，clarify 里也没写 landed：结论可能没有落到需求里。在对应条目的 src 写“澄清 ' + unlanded[0] + '”，或在 clarify 里写 landed 说明落在哪');
+    })();
+
+    /* 长链路进行态（提交中、上传中……）要有失败、中断、重试的出路：只看页面标题和状态名、出现条件，每页最多提醒一次 */
+    if (!PROTO) {
+      var globalRecover = D.items(P.rules).concat(D.items(P.nfr)).some(function (r) { return RECOVER.test(String(r.text || '')); });
+      pageList.forEach(function (p) {
+        if (D.removed(p)) return;
+        var hit = null;
+        if (PROGRESS.test(p.title || '')) hit = '页面标题「' + p.title + '」';
+        (p.states || []).forEach(function (st) {
+          if (hit || D.removed(st)) return;
+          if (PROGRESS.test(st.label || '')) hit = '状态「' + st.label + '」';
+          else if (PROGRESS.test(String(st.when || ''))) hit = '状态「' + (st.label || st.id) + '」的出现条件';
+        });
+        if (!hit) return;
+        var local = (p.fns || []).filter(function (f) { return !D.removed(f); }).some(function (f) { return D.items(f.errors).concat(D.items(f.rules)).some(function (r) { return RECOVER.test(String(r.text || '')); }); });
+        if (local || D.items(p.rules).some(function (r) { return RECOVER.test(String(r.text || '')); }) || globalRecover) return;
+        Wn('STATE_EDGE_MISSING', p.id + ' ' + p.title + ' 的' + hit + '是进行中的状态，但本页功能点的 errors / rules、页面规则、全局规则里都没写失败、超时、中断或重试怎么处理。补一条异常恢复说明');
+      });
     }
 
     /* 需求文字中的图片必须内嵌，交付文件才能离线打开 */
@@ -529,28 +638,22 @@
         if (!ends.some(function (en) { return seenShared[en + ':' + f.id]; })) E('FN_UNUSED', '公共组件「' + g.title + '」· 功能点「' + f.name + '」没有在任何页面出现');
       });
     });
-    /* 核心流程里出现的功能点建议写 ac，测试可直接据此写用例；只提醒，不阻止交付 */
-    /* 按页面汇总：同一页面的未写 ac 功能点合并成一条提醒，避免样例里逐条刷屏 */
-    (function acHints() {
-      var done = {}, byPage = [], byId = {};
-      (P.flows || []).forEach(function (fl) {
-        (fl.steps || []).forEach(function (s) {
-          var sp = W.pages[s.p];
-          if (!sp) return;
-          sp.fns.forEach(function (f) {
-            var key = sp.id + '/' + f.id;
-            var sts = (seen[sp.id] && seen[sp.id][f.id]) || [];
-            if (done[key] || D.removed(f) || f.ui === false || f.ac) return;
-            if (s.st && sts.indexOf(s.st) < 0) return;
-            done[key] = 1;
-            if (!byId[sp.id]) { byId[sp.id] = { page: sp, names: [], flows: [] }; byPage.push(byId[sp.id]); }
-            byId[sp.id].names.push('「' + f.name + '」');
-            if (byId[sp.id].flows.indexOf(fl.name) < 0) byId[sp.id].flows.push(fl.name);
-          });
-        });
+    /* 验收条件覆盖：核心流程覆盖的全部功能点都要写 ac；没被核心流程覆盖的页面至少有 1 个功能点写 ac（排除 removed、ui: false）。
+       完整需求模式缺失即阻断，原型阶段降为提醒（M）。按页面合并成一条，避免逐条刷屏 */
+    (function acCheck() {
+      var cov = D.acCoverage(function (pg) { return seen[pg.id] || {}; });
+      var byId = {}, order = [];
+      cov.missingFlow.forEach(function (x) {
+        var b = byId[x.page.id];
+        if (!b) { b = byId[x.page.id] = { page: x.page, names: [], flows: [] }; order.push(b); }
+        b.names.push('「' + x.fn.name + '」');
+        x.flows.forEach(function (n) { if (b.flows.indexOf(n) < 0) b.flows.push(n); });
       });
-      byPage.forEach(function (b) {
-        Wn('AC_MISSING', b.page.id + ' ' + b.page.title + ' · 核心流程「' + b.flows.join('」「') + '」中有 ' + b.names.length + ' 个功能点未写 ac：' + b.names.join('、') + '。建议写 ac（前置条件、用户操作、预期结果），测试可直接据此写用例');
+      order.forEach(function (b) {
+        M('AC_MISSING', b.page.id + ' ' + b.page.title + ' · 核心流程「' + b.flows.join('」「') + '」中有 ' + b.names.length + ' 个功能点未写 ac：' + b.names.join('、') + '。每个功能点写 ac（前置条件、用户操作、预期结果），测试直接据此写用例；多条验收条件写成数组');
+      });
+      cov.missingPages.forEach(function (pg) {
+        M('AC_MISSING', pg.id + ' ' + pg.title + ' 没有任何功能点写 ac：每个页面至少有 1 个功能点写验收条件（前置条件、用户操作、预期结果）');
       });
     })();
     /* 字段、列表、提交类操作的说明是否完整 */
@@ -620,7 +723,7 @@
   };
 
   function finish(R) {
-    var st = D.stats();
+    var st = D.stats(function (p) { return (R.fnStates && R.fnStates[p.id]) || {}; });
     W.behaveApply({ behave: R.behave });
     var isProto = !!(W.P && W.P.stage === 'prototype');
     return Object.assign({

@@ -64,8 +64,30 @@
     return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes());
   };
   D.num = function (i) { return i < 20 ? CIRCLED[i] : '(' + (i + 1) + ')'; };
-  D.fnIndex = function (p, id) { return (p.fns || []).findIndex(function (f) { return f.id === id; }); };
+  /* 编号只数未移除的功能点，移除后后面的编号连续上移；已移除的项显示 ×，不占序号 */
+  D.fnIndex = function (p, id) { return (p.fns || []).filter(function (f) { return !D.removed(f); }).findIndex(function (f) { return f.id === id; }); };
   D.letter = function (i) { return String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : ''); };
+  /* 页面功能点的显示编号：数字（从 1 起），已移除的返回 '×' */
+  D.fnNo = function (p, f) {
+    if (!f || D.removed(f)) return '×';
+    var i = D.fnIndex(p, f.id);
+    return i < 0 ? '×' : i + 1;
+  };
+  /* 公共组件功能点的显示编号：按所在公共组件分组、只排除已移除项，与是否“只看本版变化”无关 */
+  D.sharedNo = function (f) {
+    if (!f || D.removed(f)) return '×';
+    var g = W.sharedGroups.find(function (x) { return x.fns.indexOf(f) >= 0; });
+    if (!g) return '×';
+    return D.letter(g.fns.filter(function (x) { return !D.removed(x); }).indexOf(f));
+  };
+  /* 未移除的核心流程：编号（①②…）按它连续排 */
+  D.activeFlows = function () { return (W.P.flows || []).filter(function (f) { return !D.removed(f); }); };
+  /* 验收条件 ac 可以是单个对象或对象数组：统一成数组（不合法的条目由构建检查报 AC，这里忽略） */
+  D.acList = function (f) {
+    var a = f && f.ac;
+    if (a == null) return [];
+    return (Array.isArray(a) ? a : [a]).filter(function (x) { return x && typeof x === 'object' && !Array.isArray(x); });
+  };
   D.stateLabel = function (p, sid) {
     var s = (p.states || []).find(function (x) { return x.id === sid; });
     return s ? s.label : sid;
@@ -204,7 +226,8 @@
     if (HTML && opts.stats) out.push(opts.stats + '\n\n');
     if (!HTML) {
       var sx = D.stats();
-      out.push('页面 ' + sx.pages + ' · 状态 ' + sx.states + ' · 功能点 ' + sx.fns + ' · 字段 ' + sx.fields + ' · 待确认 ' + sx.pending + ' · AI 假设 ' + sx.assumed + (W.audit ? ' · 结构检查' + (W.audit.ok ? '通过' : '未通过') + (W.audit.needOnline ? ' · 需联网' : '') + '（' + D.localTime(W.audit.at).slice(0, 10) + '）' : '') + '\n\n');
+      var wsum = W.audit ? D.warnSummary(W.audit.warns) : null;
+      out.push('页面 ' + sx.pages + ' · 状态 ' + sx.states + ' · 功能点 ' + sx.fns + ' · 字段 ' + sx.fields + ' · 待确认 ' + sx.pending + ' · AI 假设 ' + sx.assumed + (sx.acTotal ? ' · AC 覆盖率 ' + sx.acCovered + '/' + sx.acTotal : '') + (W.audit ? ' · 结构检查' + (W.audit.ok ? '通过' : '未通过') + (W.audit.needOnline ? ' · 需联网' : '') + '（' + D.localTime(W.audit.at).slice(0, 10) + '）' + (wsum && wsum.total ? ' · 提醒 ' + wsum.total + ' 条（' + wsum.text + '）' : '') : '') + '\n\n');
     }
 
     var allPages = [];
@@ -245,14 +268,14 @@
         }, [])));
       });
 
-      if (P.flows && P.flows.length) {
+      var actFlows = D.activeFlows();
+      if (actFlows.length) {
         chapter('核心流程');
-        out.push(P.flows.map(function (f, fi) {
-          if (D.removed(f)) return '';
+        out.push(actFlows.map(function (f, fi) {
           var s0 = (f.steps || [])[0];
           return '- ' + D.num(fi) + ' ' + T(f.name) + (f.ends ? ' · ' + T(f.ends) : '') + (HTML && s0 ? ' ' + link('▶ 演示', '#/p/' + s0.p + '/' + (s0.st || '') + '?f=' + f.id + '&i=0') : '');
         }).filter(Boolean).join('\n') + '\n\n');
-        P.flows.forEach(function (f, fi) {
+        actFlows.forEach(function (f, fi) {
           out.push('### ' + (fi + 1) + '. ' + f.name + '\n\n' + (f.desc ? T(f.desc) + '\n\n' : ''));
           out.push(table(['步骤', '页面 · 状态', '说明'], f.steps.map(function (s, i) {
             var p = W.pages[s.p];
@@ -311,8 +334,8 @@
         if (fns.length) {
           out.push('**功能点**\n\n');
           fns.forEach(function (f) {
-            var i = D.fnIndex(p, f.id);
-            out.push(anchor('d-fn-' + p.id + '-' + f.id) + '##### ' + D.num(i) + ' ' + f.name + ' ' + (HTML ? '<span class="fid">' + f.id + '</span>' : '`' + f.id + '`') + B(f, ver) + '\n\n');
+            var fno = D.removed(f) ? '×' : D.num(D.fnIndex(p, f.id));
+            out.push(anchor('d-fn-' + p.id + '-' + f.id) + '##### ' + fno + ' ' + f.name + ' ' + (HTML ? '<span class="fid">' + f.id + '</span>' : '`' + f.id + '`') + B(f, ver) + '\n\n');
             var fc = D.chg(f, ver);
             if (fc && fc.note && (only || D.multiRelease())) out.push('> 本版' + TYPE_CN[fc.type] + '：' + T(fc.note) + '\n\n');
             if (D.removed(f)) return;
@@ -353,8 +376,8 @@
       groups.forEach(function (g) {
         var e = W.end(g.end);
         out.push(anchor('d-sh-' + g.id) + '### ' + g.title + (e ? '（' + e.name + '）' : '') + '\n\n' + (g.desc ? T(g.desc) + '\n\n' : ''));
-        g.fns.filter(function (f) { return only ? D.fnChanged(f, ver) : !D.removed(f); }).forEach(function (f, i) {
-          out.push('##### ' + D.letter(i) + ' ' + f.name + ' ' + (HTML ? '<span class="fid">' + f.id + '</span>' : '`' + f.id + '`') + B(f, ver) + '\n\n');
+        g.fns.filter(function (f) { return only ? D.fnChanged(f, ver) : !D.removed(f); }).forEach(function (f) {
+          out.push('##### ' + D.sharedNo(f) + ' ' + f.name + ' ' + (HTML ? '<span class="fid">' + f.id + '</span>' : '`' + f.id + '`') + B(f, ver) + '\n\n');
           if (f.desc) out.push(T(f.desc) + '\n\n');
           var sfl = (f.fields || []).filter(sub_keep);
           if (sfl.length) out.push(table(['字段', '类型', '必填', '规则与口径'], sfl.map(function (x) { return [T(x.name || x.key) + B(x, ver), x.type || '', x.required ? '是' : '否', T(x.rule || '')]; })));
@@ -370,17 +393,17 @@
     if (!only) {
       /* 验收条件（功能点的 ac，可选）：集中成一章，测试可直接据此写用例 */
       var acRows = [];
-      function acRow(where, f) { return [T(where), T(f.name), T(f.ac.pre || '—'), T(f.ac.act), T(f.ac.expect)]; }
+      function acRows1(where, f) { D.acList(f).forEach(function (a) { acRows.push([T(where), T(f.name), T(a.pre || '—'), T(a.act), T(a.expect)]); }); }
       allPages.forEach(function (p) {
         if (!p) return;
-        p.fns.forEach(function (f) { if (f.ac && !D.removed(f)) acRows.push(acRow(p.id + ' ' + p.title, f)); });
+        p.fns.forEach(function (f) { if (!D.removed(f)) acRows1(p.id + ' ' + p.title, f); });
       });
       W.sharedGroups.forEach(function (g) {
-        g.fns.forEach(function (f) { if (f.ac && !D.removed(f)) acRows.push(acRow('公共组件「' + g.title + '」', f)); });
+        g.fns.forEach(function (f) { if (!D.removed(f)) acRows1('公共组件「' + g.title + '」', f); });
       });
       if (acRows.length) {
         chapter('验收条件');
-        out.push('功能点写了验收条件（前置条件、用户操作、预期结果）的集中列在这里。未列出的功能点没有单独写验收条件，以功能点说明和规则为准。\n\n');
+        out.push('功能点写了验收条件（前置条件、用户操作、预期结果）的集中列在这里，一个功能点写了多条时按顺序逐条列出。未列出的功能点没有单独写验收条件，以功能点说明和规则为准。\n\n');
         out.push(table(['位置', '功能点', '前置条件', '用户操作', '预期结果'], acRows));
       }
       if (P.dict && P.dict.length) {
@@ -432,7 +455,15 @@
       } else out.push('没有待确认项。\n\n');
       if (P.clarify && P.clarify.length) {
         chapter('需求澄清记录');
-        out.push(table(['编号', '问题', '结论', '方式'], P.clarify.map(function (c) { return [c.no || '', T(c.q || ''), T(c.a || ''), c.by || '']; })));
+        var cinfo = D.clarifyInfo();
+        var anyLanded = P.clarify.some(function (c) { return (cinfo.byNo[String(c.no || '').trim()] || []).length || cinfo.manual(c).length; });
+        if (anyLanded) {
+          out.push(table(['编号', '问题', '结论', '方式', '落地位置'], P.clarify.map(function (c) {
+            var ls = cinfo.landed(c);
+            var cellTxt = ls.map(function (l) { return HTML && l.href ? '[' + l.label + '](' + l.href + ')' : l.label; }).join('；');
+            return [c.no || '', T(c.q || ''), T(c.a || ''), c.by || '', cellTxt];
+          })));
+        } else out.push(table(['编号', '问题', '结论', '方式'], P.clarify.map(function (c) { return [c.no || '', T(c.q || ''), T(c.a || ''), c.by || '']; })));
       }
     }
     var log = D.changelog();
@@ -484,7 +515,7 @@
           if (D.removed(x)) return;
           out.fields.push({ sheet: 'fields', pageId: pageId, fnId: f.id, fnName: f.name || '', key: x.key || '', name: x.name || '', type: x.type || '', required: x.required ? '是' : '否', def: x.def == null ? '' : String(x.def), options: Array.isArray(x.options) ? x.options.join('、') : (x.options || ''), rule: x.rule || '' });
         });
-        if (f.ac) out.ac.push({ sheet: 'ac', pageId: pageId, fnId: f.id, fnName: f.name || '', pre: f.ac.pre || '', act: f.ac.act || '', expect: f.ac.expect || '' });
+        D.acList(f).forEach(function (a) { out.ac.push({ sheet: 'ac', pageId: pageId, fnId: f.id, fnName: f.name || '', pre: a.pre || '', act: a.act || '', expect: a.expect || '' }); });
       });
     }
     (W.P.ends || []).forEach(function (e) {
@@ -561,6 +592,7 @@
       });
       D.items(f.rules).forEach(function (r) { item(r, where, href); });
       D.items(f.errors).forEach(function (r) { item(r, where, href, '异常'); });
+      D.acList(f).forEach(function (a) { txt(a.pre, where, href, '验收前置'); txt(a.act, where, href, '验收操作'); txt(a.expect, where, href, '验收预期'); });
     }
     var P = W.P;
     txt(P.background, '业务背景');
@@ -588,6 +620,106 @@
       g.fns.forEach(function (f) { fnEntries(f, g.title + ' · ' + f.name, '#/doc/d-sh-' + g.id); });
     });
     return out;
+  };
+  /* ---------- 提醒口径：命令行、需求文档统计行、顶栏徽标共用 ---------- */
+  D.WARN_LABELS = {
+    AC_MISSING: '验收条件缺失', VAGUE_TEXT: '模糊表述', FLOW_WALK: '流程走查', FLOW_DIFF: '流程画面差异', SEE_MISSING: '未写 see',
+    STATE_EDGE_MISSING: '进行态缺异常处理', CLARIFY_UNLANDED: '澄清未落地', SCOPE_ADDED: '范围新增', SCOPE_REMOVED: '范围移除',
+    UNKNOWN_KEY: '未识别字段', ID_CHAR: 'ID 含分隔符', UNREACHABLE: '页面无入口', LAYER: '弹层声明', FN_BROAD: '功能点过大', FLOW: '流程步骤',
+    SCOPE: '本期不做为空', GAP: 'gap 已画出', GAP_NATIVE: '原生页写 gap', HOST_MATCH: '托管缺 match', HOST_RES: '托管资源', HOST_DIALOG: '原生对话框', RES: '资源加载'
+  };
+  /* 信息类提醒：只是告知，不计入“提醒 N 条” */
+  D.WARN_INFO_CODES = ['IGNORED', 'ONLINE'];
+  /* 质量提醒汇总：{ total, text }。原型阶段降级的提醒（soft）在命令行有单独一行，不计入 */
+  D.warnSummary = function (warns) {
+    var by = {}, order = [], total = 0;
+    (warns || []).forEach(function (w) {
+      if (D.WARN_INFO_CODES.indexOf(w.code) >= 0 || w.soft) return;
+      total++;
+      if (!by[w.code]) { by[w.code] = 0; order.push(w.code); }
+      by[w.code]++;
+    });
+    order.sort(function (a, b) { return by[b] - by[a]; });
+    var text = order.slice(0, 5).map(function (c) { return (D.WARN_LABELS[c] || c) + ' ' + by[c]; }).join('、') + (order.length > 5 ? ' 等' : '');
+    return { total: total, text: text };
+  };
+
+  /* ---------- 澄清结论追溯：src 里的“澄清 Qn”反查落点，clarify[].landed 手写落点 ---------- */
+  var CLARIFY_RE = /澄清\s*(Q\d+(?:\s*[、,，/和及]\s*Q\d+)*)/g;
+  var LANDED_P = /^P\.(?:rules|dict|scope\.out|goals|nfr|roles|flows|background|sections|todo)$/;
+  /* 全量扫描 src 与需求文字里的“澄清 Qn”，返回 [{ no, key, where }]。key 写法同 landed：页面ID、页面ID/功能点ID、P.rules、S:端/功能点 */
+  D.clarifyRefs = function () {
+    var out = [], P = W.P;
+    function scan(v, key, where) {
+      if (typeof v === 'string') {
+        var m;
+        CLARIFY_RE.lastIndex = 0;
+        while ((m = CLARIFY_RE.exec(v))) (m[1].match(/Q\d+/g) || []).forEach(function (no) { out.push({ no: no, key: key, where: where }); });
+      } else if (Array.isArray(v)) v.forEach(function (x) { scan(x, key, where); });
+      else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { if (typeof v[k] !== 'function' && k !== 'enter' && k !== 'boot' && k !== 'demo') scan(v[k], key, where); });
+    }
+    Object.keys(P).forEach(function (k) {
+      if (k === 'clarify' || k === 'demo' || k === 'scenarios' || k === 'ends' || k === 'releases') return;
+      if (k === 'scope') { scan(P.scope && P.scope.out, 'P.scope.out', '本期不做'); return; }
+      scan(P[k], 'P.' + k, '产品级 ' + k);
+    });
+    Object.keys(W.pages).forEach(function (id) {
+      var p = W.pages[id];
+      if (D.removed(p)) return;
+      Object.keys(p).forEach(function (k) {
+        if (k === 'fns' || typeof p[k] === 'function' || k === 'host') return;
+        scan(p[k], id, id + ' ' + (p.title || ''));
+      });
+      (p.fns || []).forEach(function (f) { if (!D.removed(f)) scan(f, id + '/' + f.id, id + ' · ' + (f.name || f.id)); });
+    });
+    W.sharedGroups.forEach(function (g) {
+      g.fns.forEach(function (f) { if (!D.removed(f)) scan(f, 'S:' + g.end + '/' + f.id, g.title + ' · ' + (f.name || f.id)); });
+    });
+    return out;
+  };
+  /* 解析一条落点写法，返回 { ok, label, href }。href 只给页面和功能点（需求文档里的锚点） */
+  D.resolveLanded = function (str) {
+    var t = String(str == null ? '' : str).trim(), m;
+    if (!t) return { ok: false, label: t };
+    if (LANDED_P.test(t)) return { ok: true, label: t };
+    if ((m = /^S:([^/]+)\/(.+)$/.exec(t))) {
+      var okS = W.sharedGroups.some(function (g) { return (g.end === m[1] || g.end === '*' || m[1] === '*') && g.fns.some(function (f) { return f.id === m[2]; }); });
+      return { ok: okS, label: t };
+    }
+    if ((m = /^([^/]+)\/(.+)$/.exec(t))) {
+      var p = W.pages[m[1]], f = p && (p.fns || []).find(function (x) { return x.id === m[2]; });
+      return { ok: !!f, label: t, href: f && !D.removed(f) ? '#/doc/d-fn-' + p.id + '-' + f.id : null };
+    }
+    var pg = W.pages[t];
+    return { ok: !!pg, label: t, href: pg && !D.removed(pg) ? '#/doc/d-pg-' + pg.id : null };
+  };
+  D.clarifyInfo = function () {
+    var refs = D.clarifyRefs(), byNo = {};
+    refs.forEach(function (r) {
+      var l = byNo[r.no] = byNo[r.no] || [];
+      if (!l.some(function (x) { return x.key === r.key; })) l.push(r);
+    });
+    function manual(c) {
+      var a = c && c.landed;
+      if (a == null) return [];
+      return (Array.isArray(a) ? a : [a]).filter(function (x) { return typeof x === 'string' && x.trim(); });
+    }
+    return {
+      byNo: byNo,
+      manual: manual,
+      /* 自动反查和手写合并去重，按“自动在前、手写在后” */
+      landed: function (c) {
+        var seen = {}, out = [];
+        (byNo[String(c.no || '').trim()] || []).map(function (r) { return r.key; }).concat(manual(c)).forEach(function (k) {
+          k = String(k).trim();
+          if (seen[k]) return;
+          seen[k] = 1;
+          var r = D.resolveLanded(k);
+          out.push({ label: r.label || k, href: r.ok ? r.href || null : null });
+        });
+        return out;
+      }
+    };
   };
   D.changelog = function () {
     var out = [];
@@ -626,7 +758,47 @@
     D.items(W.P.rules).forEach(function (r) { push(r, '全局规则', short(r.text)); });
     return out;
   };
-  D.stats = function () {
+  /* 验收条件覆盖：核心流程覆盖的全部功能点都要写 ac，没被核心流程覆盖的页面至少有 1 个功能点写 ac（排除已移除、ui: false）。
+     statesOf(页面) 返回 { 功能点ID: [出现的状态ID] }，null 表示未知（不按状态筛）。
+     统计单位：流程覆盖的每个功能点算 1 项，没有流程覆盖功能点的页面整页算 1 项 */
+  D.acCoverage = function (statesOf) {
+    /* 默认口径与构建检查一致：有检查结果时读 W.audit.fnStates（没出现过的页面当空对象），否则现场计算 */
+    statesOf = statesOf || function (p) { return W.audit && W.audit.fnStates ? W.audit.fnStates[p.id] || {} : D.fnStates(p) || null; };
+    var flowFns = {}, flowOrder = [], res = { total: 0, covered: 0, missingFlow: [], missingPages: [] };
+    D.activeFlows().forEach(function (fl) {
+      (fl.steps || []).forEach(function (st) {
+        var sp = W.pages[st.p];
+        if (!sp || D.removed(sp)) return;
+        var seen = statesOf(sp), sid = st.st || '';
+        (sp.fns || []).forEach(function (f) {
+          if (D.removed(f) || f.ui === false) return;
+          if (seen && sid && (seen[f.id] || []).indexOf(sid) < 0) return;
+          var key = sp.id + '/' + f.id;
+          if (!flowFns[key]) { flowFns[key] = { page: sp, fn: f, flows: [] }; flowOrder.push(key); }
+          if (flowFns[key].flows.indexOf(fl.name) < 0) flowFns[key].flows.push(fl.name);
+        });
+      });
+    });
+    flowOrder.forEach(function (k) {
+      var x = flowFns[k];
+      res.total++;
+      if (D.acList(x.fn).length) res.covered++; else res.missingFlow.push(x);
+    });
+    var hasFlow = {};
+    flowOrder.forEach(function (k) { hasFlow[flowFns[k].page.id] = true; });
+    (W.P.ends || []).forEach(function (e) {
+      (W.order[e.id] || []).forEach(function (id) {
+        var p = W.pages[id];
+        if (!p || D.removed(p) || hasFlow[p.id]) return;
+        var fns = (p.fns || []).filter(function (f) { return !D.removed(f) && f.ui !== false; });
+        if (!fns.length) return;
+        res.total++;
+        if (fns.some(function (f) { return D.acList(f).length; })) res.covered++; else res.missingPages.push(p);
+      });
+    });
+    return res;
+  };
+  D.stats = function (statesOf) {
     var pages = Object.keys(W.pages).map(function (k) { return W.pages[k]; });
     var fns = 0, fields = 0, states = 0;
     pages.forEach(function (p) {
@@ -636,7 +808,9 @@
     W.sharedGroups.forEach(function (g) { fns += g.fns.filter(function (f) { return !D.removed(f); }).length; });
     var pend = D.pendingList();
     var ver = D.cur();
+    var ac = D.acCoverage(statesOf);
     return {
+      acCovered: ac.covered, acTotal: ac.total,
       pages: pages.length, states: states, fns: fns, fields: fields,
       pending: pend.filter(function (x) { return x.type === 'pending'; }).length,
       assumed: pend.filter(function (x) { return x.type === 'assumed'; }).length,

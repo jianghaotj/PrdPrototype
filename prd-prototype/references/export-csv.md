@@ -30,4 +30,6 @@ node scripts/build.mjs <项目目录> --export-pack
 | 字段 | pageId, fnId, fnName, key, name, type, required, def, options, rule |
 | 验收条件 | pageId, fnId, fnName, pre, act, expect |
 
+验收条件表里，一个功能点写了多条 `ac`（数组）时，按数组顺序每条一行，`pageId`、`fnId`、`fnName` 重复。
+
 三份文件的列见上表（`W.doc.csvText()` 能生成一份合并文本，列是三表并集，外加最前面的 `sheet` 列区分 `fns`、`fields`、`ac`，供检查和测试用）。`status` 只写「待确认」或「AI 假设」，已确认留空。`required` 写作「是」或「否」。`options` 多个值用顿号「、」连接；`def` 是默认值。

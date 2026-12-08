@@ -101,7 +101,7 @@ try {
       const w = await walkFlows(page, { shots: out, onShot: (n) => made.push(n), log: (s) => console.log(s) });
       const fw = w.stats;
       console.log('\n' + fw.flows + ' 条流程 ' + fw.steps + ' 步，截图 ' + fw.shots + ' 张，在 ' + out + '\n真点 ' + fw.clicked + ' 步' + (fw.jumped ? '，' + fw.jumped + ' 步按流程直接到达（原因写在上面每一行后面）' : '') + '；' + seeLine(fw));
-      if (w.errors.length) { failed = true; console.log('\n错误（写了 see 却没看到，或没真点到、see 没法核对）：'); w.errors.forEach((e) => console.log('  - [' + e.code + '] ' + e.msg)); }
+      if (w.errors.length) { failed = true; console.log('\n错误（写了 see 却没看到，或没真点到、see 没法核对，或精确点名的按钮到错了页面状态）：'); w.errors.forEach((e) => console.log('  - [' + e.code + '] ' + e.msg)); }
       if (w.warns.length) { console.log('\n提醒（和流程对不上，逐条看是原型的问题还是流程写法的问题）：'); w.warns.forEach((e) => console.log('  - [' + e.code + '] ' + e.msg)); }
       console.log('\n逐张看截图：做完一页回到另一页时，进度、完成标记、按钮有没有跟着变。');
     }

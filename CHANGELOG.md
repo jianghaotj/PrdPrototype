@@ -1,5 +1,56 @@
 # 更新记录
 
+## 1.6.0 · 2026-12-08
+
+按已确认的 1.6.0 方案：把验收条件、流程走查、模糊词、澄清追溯从“提醒”收紧到“可阻断”，并统一提醒口径。
+
+### 验收条件 `ac`
+
+- `AC_MISSING` 在完整需求模式下由提醒升为**错误**：核心流程覆盖的每个功能点都要写 `ac`，没被流程覆盖的页面至少有 1 个功能点写 `ac`（排除 `removed`、`ui: false`）。原型阶段（`stage: 'prototype'`）自动降为 `soft` 提醒。按页面合并成一条。
+- `ac` 支持单个对象或非空对象数组；空数组 `[]` 报 `AC`，数组里每条逐个检查并做 `UNKNOWN_KEY`。需求文档“验收条件”章和 CSV 按数组顺序逐条展开。`pendingList` 也扫描 `ac` 的 `pre`、`act`、`expect` 里的标记。
+- 新增 `D.acList`、`D.acCoverage`；`D.stats()` 多 `acCovered`、`acTotal`。Markdown 统计行、需求文档统计格和右栏摘要显示 `AC 覆盖率 N/M`，命令行统计行同步。
+- 样例与夹具补齐 `ac`：`examples/leave-approval`（含数组写法）、`tests/fixtures/host-crm`、`tests/fixtures/behave`；`course-mgmt` 原本已齐。没有 `ac` 的项目不生成“验收条件”章，由测试里的独立无-AC 迷你夹具验证。
+
+### 流程走查分级
+
+- `walkFlows` 读 `W.P.stage` 得到 `strictWalk`；`pick()` 返回 `exact`（文字相等、前缀匹配、精确 `go` 为精确；宽松子串包含不是）。
+- 完整需求模式：同一步已报 `FLOW_SEE` 时不再报 `FLOW_WALK`；精确点名的按钮到错了页面状态，`FLOW_WALK` 升为**错误**；宽松匹配到错仍是提醒。原型阶段都只提醒。
+- 状态对但画面文字和“下一步”不同，拆成新代码 `FLOW_DIFF`（只提醒）。`walkFlows.list()` 跳过已移除的流程。
+- 走查移到导出 Markdown / CSV 之前，走查产生的提醒能计入需求文档统计行。
+
+### 模糊词与术语口径
+
+- 完整需求模式下新增检测，跳过已移除项、`pending` 条目和系统自动规则（`f.auto`），不跳过 `[AI 假设]`：`ac.expect` 只有模糊词且没有具体锚点，报 `AC_VAGUE`（错误）；字段 `rule`、功能点 / 页面 / 全局 `rules` 命中，报 `VAGUE_TEXT`（提醒）。
+- 锚点只认引号文案、数字、比较符、路由、枚举值（含字段 `options`）和明确的状态变化词（启用、禁用、不可点、置灰、勾选、选中、升序、倒序、`true`、`false`）；“显示、出现、弹窗、提示”不算。先剔除引号内字面量和业务专有复合词（正确答案、有效期等）。
+- 术语口径只写进 `references/clarify.md` 必问清单和 `spec-format.md` 规范，不做自动检查。
+
+### 澄清结论追溯
+
+- `CLARIFY_REF`：扫描全部 `src` 和需求文字里的“澄清 Qn”，引用了 `clarify` 里不存在的编号时报错（原型阶段降为提醒）。
+- `clarify[]` 新增可选 `landed`（字符串或数组：页面ID、页面ID/功能点ID、`P.rules`、`P.dict`、`P.scope.out`、`S:端/功能点`）。`doc.js` 自动反查 `src` 里的落点并与 `landed` 合并；有任一落点时表格变为 5 列（编号、问题、结论、方式、落地位置），HTML 里页面和功能点可点击跳转。
+- `audit.js`：`KNOWN.clarify = 'no q a by landed'`；`landed` 悬空报 `CLARIFY_LANDED`（错误）；完整模式下“用户确认”“采纳推荐”既没有 `src` 引用也没写 `landed`，给一条汇总的 `CLARIFY_UNLANDED` 提醒。
+
+### 提醒口径、徽标与编号
+
+- 新增 `D.WARN_LABELS`、`D.WARN_INFO_CODES = ['IGNORED', 'ONLINE']`、`D.warnSummary`：命令行、需求文档统计行、顶栏徽标共用口径，信息类和原型阶段降级的提醒不计入总数。
+- 命令行首行不变（`✓ 结构检查通过，已生成：…`），有提醒时下一行 `  ⚠ 含 N 条提醒：分类摘要`；`--json` 多 `warnSummary`。Markdown 统计行在日期括号之后追加 ` · 提醒 N 条（…）`。
+- 顶栏徽标：原型阶段仍是“原型阶段 · 结构检查通过”；完整需求模式有提醒时变为橙色 `.audit-badge.warn`，“结构检查通过 · 提醒 N 条”。
+- 编号连续：`D.fnIndex`、`D.fnNo`、`D.sharedNo`、`D.activeFlows` 过滤已移除项；正常视图编号连续上移，“本版变化”视图里已移除项显示 `×`；公共组件按组编号，与视图无关；核心流程 ①② 编号、`AC_MISSING` 统计也跳过已移除项。
+- 长链路异常边：完整模式下，页面标题、状态名或出现条件里有“提交中、上传中、加载中、处理中”等进行态，而本页 `errors` / `rules`、页面规则、全局规则都没写失败、超时或重试，每页最多一条 `STATE_EDGE_MISSING` 提醒。
+- 跨处数值和规则冲突不做 `CONFLICT_HINT` 自动检查；`SKILL.md` 流程 C 和 `references/iteration.md` 写明“全量关键词 grep 回扫”的做法。
+
+### 其他
+
+- `SKILL_VERSION` 升为 1.6.0（`<meta name="generator">`）；`hints.mjs` 补 `AC_MISSING`、`AC_VAGUE`、`CLARIFY_REF`、`CLARIFY_LANDED`、`FLOW_WALK`。
+- 文档同步：`SKILL.md`、`references/clarify.md`、`spec-format.md`、`iteration.md`、`audit-codes.md`、`export-csv.md`、`roles.md`。
+- `test-skill.mjs` 新增第 23 节，并适配受影响的断言。
+
+### 兼容影响
+
+- 已有完整需求项目升级后，缺 `ac` 的功能点和页面会让构建失败（`AC_MISSING`）；补 `ac`，或确属原型阶段的项目写 `stage: 'prototype'`。
+- 以前只提醒的 `FLOW_WALK`，在完整需求模式下精确点名的按钮到错了页面状态会阻断；画面文字差异改用 `FLOW_DIFF`，只提醒。
+- `ac` 里只写“正常、合理”的 `expect` 会报 `AC_VAGUE`。
+
 ## 1.5.0 · 2026-12-03
 
 按已确认的 1.5.0 优化方案：移除自动总流程图，新增“下载图片”，去冗余提速，补一批稳定性修复。

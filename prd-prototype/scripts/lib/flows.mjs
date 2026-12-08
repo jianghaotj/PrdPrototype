@@ -5,7 +5,10 @@
 // 结果分两级：
 //   FLOW_SEE（错误）：步骤写了 see，真点过来没看到这些文字；或者这一步没真点到（上一步 tip 点名的按钮找不到、点了没跳转，
 //     或者要跨页时 tip 没点名按钮、画面上也没有直接去那里的按钮），see 没法核对。例外：起点、托管页面、要先填表的 h.submit、只切数据场景。
-//   FLOW_WALK（提醒）：没写 see 也能发现的不一致——按钮去的状态和流程写的不一样，或者状态对了、画面和“下一步”看到的不一样。
+//   FLOW_WALK：没写 see 也能发现的不一致——按钮去的状态和流程写的不一样。完整需求模式下，按钮是精确点名的（文字相等、前缀匹配、
+//     或 tip 没点名时正好去这一步的按钮）而到错了地方，是错误；按钮是宽松匹配的（只含点名文字的短按钮），仍是提醒。
+//   FLOW_DIFF（提醒）：状态对了、画面和“下一步”看到的不一样。
+//   原型阶段（product.stage: 'prototype'）里 FLOW_WALK、FLOW_DIFF 都只提醒。
 // 没有按钮能到下一步时（演示切换、自动跳转、要先填表），按流程直接跳过去，只计数不报。
 import path from 'node:path';
 import fs from 'node:fs';
@@ -120,17 +123,19 @@ function helper() {
     for (i = 0; i < qs.length; i++) {
       q = norm(qs[i]);
       /* 文字相同 → 以它开头（按钮上还有小字，如“审批 待处理 2 条”）→ 包含它（只认短按钮，不认整行列表） */
+      var tight = true;
       hit = cs.filter(function (c) { return norm(c.text) === q; });
       if (!hit.length && q.length >= 2) hit = cs.filter(function (c) { return norm(c.text).indexOf(q) === 0; });
-      if (!hit.length && q.length >= 2) hit = cs.filter(function (c) { var t = norm(c.text); return t.length <= q.length + 8 && t.indexOf(q) >= 0; });
-      if (hit.length) { hit.sort(function (a, b) { return rank(a) - rank(b); }); return { c: hit[0], why: 'tip' }; }
+      if (!hit.length && q.length >= 2) { tight = false; hit = cs.filter(function (c) { var t = norm(c.text); return t.length <= q.length + 8 && t.indexOf(q) >= 0; }); }
+      /* exact：文字相等或前缀匹配算精确，宽松的子串包含不算 */
+      if (hit.length) { hit.sort(function (a, b) { return rank(a) - rank(b); }); return { c: hit[0], why: 'tip', exact: tight }; }
     }
     /* 点名的是一张大卡片（前面有图标字、后面一长串说明）：文字里包含点名文字、去向正好是下一步状态的，也算点名的那个 */
     if (qs.named) {
       for (i = 0; i < qs.length; i++) {
         q = norm(qs[i]);
         hit = q.length >= 2 ? cs.filter(function (c) { return c.go === want.p && c.st === want.st && norm(c.text).indexOf(q) >= 0; }) : [];
-        if (hit.length) return { c: hit[0], why: 'tip' };
+        if (hit.length) return { c: hit[0], why: 'tip', exact: false };
       }
       /* tip 点名了按钮、画面上找不到：多半是按钮改了名 tip 没跟着改，或者按钮没了。不去猜别的按钮，记下来 */
       return { miss: qs[0] };
@@ -139,20 +144,20 @@ function helper() {
     if (!strict) {
       /* tip 里没点名按钮、这一步又写了 set 的，多半是演示切换（如切换数据场景）：按流程直接到达，不去点碰巧同去向的按钮 */
       if (step.set) return { skip: 'demo' };
-      if (exact.length) return { c: exact[0], why: 'go' };
+      if (exact.length) return { c: exact[0], why: 'go', exact: true };
       return { skip: 'none' };
     }
     /* 写了 see 的跨页步骤：上一步 tip 没写“点”、这一步只切数据场景，才算演示切换 */
     if (presetOnly(step.set) && clickAt(prev.tip) < 0) return { skip: 'preset' };
-    if (exact.length) return { c: exact[0], why: 'go' };
+    if (exact.length) return { c: exact[0], why: 'go', exact: true };
     /* 画面上只有一个去这一页的按钮：点它，到错了地方照实报 */
     var page = cs.filter(function (c) { return c.go === want.p && !c.act; });
-    if (page.length === 1) return { c: page[0], why: 'page' };
+    if (page.length === 1) return { c: page[0], why: 'page', exact: false };
     return { skip: 'nopick' };
   }
   window.__flowWalk = {
     list: function () {
-      return (W.P.flows || []).map(function (f) {
+      return (W.P.flows || []).filter(function (f) { return !(W.doc && W.doc.removed(f)); }).map(function (f) {
         return { id: f.id, name: f.name || f.id, steps: (f.steps || []).map(function (s) {
           var see = s.see == null ? [] : Array.isArray(s.see) ? s.see : [s.see];
           return { p: s.p, st: W.pages[s.p] ? stOf(s.p, s.st) : s.st || '', label: s.label || (W.pages[s.p] ? W.pages[s.p].title : ''), see: see.filter(function (x) { return typeof x === 'string' && x.trim(); }), hosted: hosted(s.p) };
@@ -188,6 +193,7 @@ function helper() {
         var r = here();
         r.via = 'click';
         r.why = pk.why;
+        r.exact = pk.exact === true;
         r.btn = c.text.slice(0, 30);
         /* 点了没跳转（页面动作只改了画面、表单没填被拦）：下一步还在本状态就按流程刷新，否则跳过去。
            form：点的是 h.submit（要先填表，走查不代填）；其余的记为“点了没跳转” */
@@ -232,6 +238,8 @@ export function seeLine(fw) {
 export async function walkFlows(page, opts = {}) {
   await page.evaluate('(' + helper.toString() + ')(); 1');
   const flows = JSON.parse(await page.evaluate('JSON.stringify(__flowWalk.list())'));
+  /* 完整需求模式严格：精确点名的按钮到错了地方是错误；原型阶段一律只提醒 */
+  const strictWalk = (await page.evaluate('W.P && W.P.stage')) !== 'prototype';
   const res = { flows: [], errors: [], warns: [], stats: { flows: flows.length, steps: 0, clicked: 0, jumped: 0, see: 0, seeFailed: 0, seeUnchecked: 0, shots: 0 } };
   const log = opts.log || (() => {});
   if (opts.shots) fs.mkdirSync(opts.shots, { recursive: true });   /* 清理上次截图由调用方（snap.mjs）按登记清单做，这里不删目录里的文件 */
@@ -263,19 +271,16 @@ export async function walkFlows(page, opts = {}) {
       const nopick = r.via === 'jump' && r.skip === 'nopick';
       const unreached = r.miss ? '上一步 tip 写的“' + r.miss + '”在画面上找不到' : dead ? '在第 ' + j + ' 步点“' + r.btn + '”没有跳转' : nopick ? '上一步 tip 没写要点哪个按钮（点“按钮上的字”），画面上也没有直接去 ' + where(s) + ' 的按钮' : '';
       const item = { i: j, p: s.p, st: s.st, via: r.via, btn: r.btn || '', got: where(r), ok: true, notes: [] };
-      if (!arrived) {
-        item.ok = false;
-        item.notes.push('到的是 ' + where(r));
-        res.warns.push({ code: 'FLOW_WALK', msg: at + '：' + (how || '按流程跳过来') + '，到的是 ' + where(r) + '，流程写的是 ' + where(s) + '。可能是上一页做完的状态没传过去，也可能是流程跳过了中间一步' });
-      }
       if (unreached) item.unreached = unreached;
       /* see：真点过来的画面里要有这些文字（忽略空格和换行）。只有它是错误：作者写了期望，就按期望把关。
          没真点到的步骤不拿演示数据充数，直接报 see 没法核对 */
+      let seeReported = false;
       if (s.see.length && unreached) {
         item.ok = false;
         res.stats.see += s.see.length;
         res.stats.seeUnchecked += s.see.length;
         item.notes.push('see 没法核对');
+        seeReported = true;
         res.errors.push({ code: 'FLOW_SEE', msg: at + '：' + unreached + '，这一步是按流程直接跳过来的，see（' + s.see.map((t) => '“' + t + '”').join('、') + '）没法核对。' + (r.miss ? '按钮改了名就改 tip；按钮没了是原型的问题' : nopick ? '在上一步 tip 里用 点“按钮上的字” 写清点哪个按钮；画面上没有这个按钮是原型的问题' : '用户点它会停在原地，多半是按钮没写跳转') });
       } else if (s.see.length) {
         res.stats.see += s.see.length;
@@ -284,15 +289,26 @@ export async function walkFlows(page, opts = {}) {
           item.ok = false;
           res.stats.seeFailed += miss.length;
           item.notes.push('没看到 ' + miss.map((t) => '“' + t + '”').join(' '));
+          seeReported = true;
           res.errors.push({ code: 'FLOW_SEE', msg: at + '：' + (how ? how + '过来，' : r.noop && r.form ? '上一步的“' + r.btn + '”要先填表，按流程直接到达，' : '') + '画面上没有 ' + miss.map((t) => '“' + t + '”').join('、') + (arrived ? '' : '（实际到的是 ' + where(r) + '）') });
         }
       }
-      /* 状态对了，再和“下一步”演示的画面比：不一样说明演示靠流程里的 set 撑着，真点时数据没跟上 */
+      /* 到错了地方：完整需求模式下，同一步已经报了 FLOW_SEE 就不再重复；精确点名的按钮（exact）到错是错误，宽松匹配的仍是提醒 */
+      if (!arrived) {
+        item.ok = false;
+        item.notes.push('到的是 ' + where(r));
+        const hard = strictWalk && r.via === 'click' && r.exact === true;
+        if (!(strictWalk && seeReported)) {
+          const entry = { code: 'FLOW_WALK', msg: at + '：' + (how || '按流程跳过来') + '，到的是 ' + where(r) + '，流程写的是 ' + where(s) + '。可能是上一页做完的状态没传过去，也可能是流程跳过了中间一步' };
+          (hard ? res.errors : res.warns).push(entry);
+        }
+      }
+      /* 状态对了，再和“下一步”演示的画面比：不一样说明演示靠流程里的 set 撑着，真点时数据没跟上。只提醒（FLOW_DIFF） */
       const d = demo[j];
       if (arrived && d && d.p === r.p && d.st === r.st && norm(d.text) !== norm(r.text) && r.via !== 'start') {
         const [a, b] = diffSnippet(r.text, d.text);
         item.notes.push('画面和“下一步”不同');
-        res.warns.push({ code: 'FLOW_WALK', msg: at + '：' + (how ? how + '过来' : '按流程走到这里') + '，画面和按“下一步”看到的不一样。真点：“' + a + '”；下一步：“' + b + '”。两边的演示数据没对上：要么按钮没带上流程 set 里的数据、页面没读上一页留下的状态，要么流程 set 少写了真点时会变的数据' });
+        res.warns.push({ code: 'FLOW_DIFF', msg: at + '：' + (how ? how + '过来' : '按流程走到这里') + '，画面和按“下一步”看到的不一样。真点：“' + a + '”；下一步：“' + b + '”。两边的演示数据没对上：要么按钮没带上流程 set 里的数据、页面没读上一页留下的状态，要么流程 set 少写了真点时会变的数据' });
       }
       if (opts.shots) {
         const name = 'f' + (fi + 1) + '-' + String(j + 1).padStart(2, '0') + '-' + where(s).replace(/[^\w\u4e00-\u9fa5-]+/g, '_').slice(0, 40) + '.png';

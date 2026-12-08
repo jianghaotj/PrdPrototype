@@ -10,6 +10,7 @@ W.page({
       id: 'form', name: '请假表单',
       desc: '填写请假事由。事由为必填，长度 5–200 字。',
       fields: [{ key: 'reason', name: '请假事由', type: '文本', required: true, rule: '5–200 字' }],
+      ac: { pre: '发起请假页已打开，事由为空', act: '输入“家里有事”（4 个字）后点击“提交申请”', expect: '不提交，事由下方提示“请假事由至少 5 个字”' },
       src: '夹具'
     },
     {

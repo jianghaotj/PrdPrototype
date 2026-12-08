@@ -50,6 +50,7 @@ kbd{font:11px/1 ui-monospace,Menlo,monospace;border:1px solid var(--v-line);bord
 .role-sel:hover{border-color:#c5cad1;color:var(--v-ink)}
 .audit-badge{font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid var(--v-line);color:var(--v-ink2);cursor:pointer;white-space:nowrap;text-decoration:none}
 .audit-badge.ok{border-color:#bfe3cf;color:var(--v-ok);background:var(--v-okw)}
+.audit-badge.warn{border-color:#f1d29b;color:var(--v-amb);background:var(--v-ambw)}
 .audit-badge.bad{border-color:#f3c3be;color:var(--v-err);background:var(--v-errw)}
 
 #left,#right{background:#fff;overflow:auto;min-width:0;min-height:0}
